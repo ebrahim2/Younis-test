@@ -1,4 +1,4 @@
-name: Build & Release Younis Radio (Web + Android + Windows v11.5)
+name: Build & Release Younis Radio (Web + Android + Windows v12.0)
 
 on:
   push:
@@ -56,7 +56,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   build-android:
-    name: Build Signed Android APK (v11.5)
+    name: Build Signed Android APK (v12.0)
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'android' }}
     runs-on: ubuntu-latest
     steps:
@@ -90,17 +90,17 @@ jobs:
       - name: Prepare Android Release Files
         run: |
           mkdir -p android/release-out
-          cp android/app/build/outputs/apk/release/app-release.apk android/release-out/Younis-Radio-v11.5.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/release-out/Younis-Radio-v12.0.apk
           cp android/app/build/outputs/apk/release/app-release.apk android/release-out/Younis-Radio-Android.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Younis-Radio-Android-v11.5
+          name: Younis-Radio-Android-v12.0
           path: android/release-out/*
 
   build-windows:
-    name: Build Windows Setup & Portable (v11.5)
+    name: Build Windows Setup & Portable (v12.0)
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'windows' }}
     runs-on: windows-latest
     steps:
@@ -133,18 +133,18 @@ jobs:
           }
           & $iscc installer.iss
           New-Item -ItemType Directory -Force -Path ./release-out | Out-Null
-          Copy-Item ./installer-out/Younis-Radio-Setup-v11.5.exe ./release-out/Younis-Radio-Setup-v11.5.exe -Force
-          Copy-Item ./installer-out/Younis-Radio-Setup-v11.5.exe ./release-out/Younis-Radio-Setup.exe -Force
-          Compress-Archive -Path ./publish/* -DestinationPath ./release-out/Younis-Radio-Windows-v11.5-Portable.zip -Force
+          Copy-Item ./installer-out/Younis-Radio-Setup-v12.0.exe ./release-out/Younis-Radio-Setup-v12.0.exe -Force
+          Copy-Item ./installer-out/Younis-Radio-Setup-v12.0.exe ./release-out/Younis-Radio-Setup.exe -Force
+          Compress-Archive -Path ./publish/* -DestinationPath ./release-out/Younis-Radio-Windows-v12.0-Portable.zip -Force
 
       - name: Upload Windows Release Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Younis-Radio-Windows-v11.5
+          name: Younis-Radio-Windows-v12.0
           path: desktop/release-out/*
 
   publish-release:
-    name: Publish Unified GitHub Release (v11.5)
+    name: Publish Unified GitHub Release (v12.0)
     needs: [ build-android, build-windows ]
     if: ${{ always() && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.publish_release == true) && (needs.build-android.result == 'success' || needs.build-windows.result == 'success') }}
     runs-on: ubuntu-latest
@@ -162,7 +162,7 @@ jobs:
       - name: Publish Unified Release (Android + Windows)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v11.5
-          name: "يونس راديو — الإصدار الموحّد v11.5 (أندرويد + ويندوز)"
+          tag_name: v12.0
+          name: "يونس راديو — الإصدار الموحّد v12.0 (أندرويد + ويندوز)"
           make_latest: true
           files: release-files/*
