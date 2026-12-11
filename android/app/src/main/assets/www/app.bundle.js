@@ -9013,7 +9013,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
           if (document.documentElement.requestFullscreen) {
             try { document.documentElement.requestFullscreen().catch(() => {}); } catch {}
           }
-          showToast('⛶ وضع ملء الشاشة — المس منتصف الصفحة لإظهار الأدوات، أو الأطراف للتقليب');
+          showToast('📖 وضع الورقة الصافية — اسحب للأسفل أو المس منتصف الصفحة لإظهار العلامات والأدوات');
         } else {
           if (document.fullscreenElement && document.exitFullscreen) {
             try { document.exitFullscreen().catch(() => {}); } catch {}
@@ -16350,24 +16350,35 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
     if (!canvas.dataset.v112SwipeBound) {
       canvas.dataset.v112SwipeBound = '1';
-      let sx = 0, sy = 0, tStart = 0;
+      // Pull-Down (شد الشاشة لتحت) in Fullscreen reveals HUD overlay; Swipe-Up hides HUD back to pure paper!
+      // Horizontal page-flip swipe is already handled natively by pageCanvas pointerup (no duplicate double-flip!).
+      let fsStartX = 0, fsStartY = 0, fsStartScroll = 0, fsStartTime = 0;
+      const getMainScrollTop = () => {
+        const mainEl = document.querySelector('.main');
+        return Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0, mainEl ? mainEl.scrollTop : 0);
+      };
       canvas.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1) return;
-        sx = e.touches[0].clientX;
-        sy = e.touches[0].clientY;
-        tStart = Date.now();
+        fsStartX = e.touches[0].clientX;
+        fsStartY = e.touches[0].clientY;
+        fsStartScroll = getMainScrollTop();
+        fsStartTime = Date.now();
       }, { passive: true });
       canvas.addEventListener('touchend', (e) => {
-        if (!sx || e.changedTouches.length !== 1) return;
-        const dx = e.changedTouches[0].clientX - sx;
-        const dy = e.changedTouches[0].clientY - sy;
-        const dt = Date.now() - tStart;
-        sx = 0;
-        if (dt < 650 && Math.abs(dx) > 62 && Math.abs(dx) > Math.abs(dy) * 1.45) {
-          const pNow = getCurrentMushafPageNum();
-          const nextP = dx > 0 ? Math.min(604, pNow + 1) : Math.max(1, pNow - 1);
-          if (nextP !== pNow && typeof window.v7GoToMushafPage === 'function') {
-            window.v7GoToMushafPage(nextP);
+        if (!fsStartTime || e.changedTouches.length !== 1) return;
+        const dx = e.changedTouches[0].clientX - fsStartX;
+        const dy = e.changedTouches[0].clientY - fsStartY;
+        const dt = Date.now() - fsStartTime;
+        fsStartTime = 0;
+        if (!document.body.classList.contains('mushaf-true-fullscreen')) return;
+        if (dt < 750 && Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx) * 1.35) {
+          const hudHidden = document.body.classList.contains('mushaf-fs-hud-hidden');
+          // Pull down from top or upper 42% of screen -> show floating HUD overlay
+          if (dy > 48 && hudHidden && (fsStartScroll <= 18 || fsStartY < window.innerHeight * 0.42)) {
+            document.body.classList.remove('mushaf-fs-hud-hidden');
+          } else if (dy < -44 && !hudHidden) {
+            // Swipe up -> hide HUD back to pure paper!
+            document.body.classList.add('mushaf-fs-hud-hidden');
           }
         }
       }, { passive: true });
@@ -16599,4 +16610,101 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireV112All);
   else wireV112All();
+})();
+
+
+/* ===== MODULE: v11.2b-mushaf-pure-paper-and-desktop-hscroll.js ===== */
+(function initV112PurePaperAndHScroll() {
+  // 1. Desktop Mouse-Wheel Horizontal Scrolling for ALL horizontal pill/filter strips (no Shift needed!)
+  const HSCROLL_SEL = '.v8-calm-pills-row, .v11-quick-filters, .v111-pod-tabs, .v112-bm-row, .v112-mushaf-util-row, .quick-tabs';
+  document.addEventListener('wheel', (e) => {
+    const strip = e.target && e.target.closest ? e.target.closest(HSCROLL_SEL) : null;
+    if (!strip) return;
+    if (strip.scrollWidth <= strip.clientWidth + 4) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      strip.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  // 2. Mushaf Fullscreen: Floating HUD Wrapper Sync + Subtle Top Pull-Handle + Desktop Top-Edge Reveal + Esc Key
+  function ensureFsPullHandle() {
+    if (document.getElementById('v112FsPullTab')) return;
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.id = 'v112FsPullTab';
+    tab.className = 'v112-fs-pull-tab';
+    tab.title = 'اسحب للأسفل أو اضغط لإظهار العلامات وأدوات المصحف';
+    tab.innerHTML = '<span class="v112-fs-pull-bar"></span>';
+    tab.onclick = (e) => {
+      e.stopPropagation();
+      document.body.classList.toggle('mushaf-fs-hud-hidden');
+    };
+    let pStartY = 0;
+    tab.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) pStartY = e.touches[0].clientY;
+    }, { passive: true });
+    tab.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length === 1 && (e.changedTouches[0].clientY - pStartY) > 22) {
+        document.body.classList.remove('mushaf-fs-hud-hidden');
+      }
+    }, { passive: true });
+    document.body.appendChild(tab);
+  }
+
+  // Wrap Mushaf top controls cleanly into a single floating overlay container when in Fullscreen!
+  function groupFsHudOverlay() {
+    const panel = document.getElementById('mushafPanel');
+    if (!panel) return;
+    const card = panel.querySelector('.v7-card');
+    if (!card || card.querySelector('.v112-fs-hud-sheet')) return;
+
+    const compactBar = card.querySelector('.mushaf-compact-bar');
+    const toolsDrawer = card.querySelector('.mushaf-tools-drawer');
+    const proBar = document.getElementById('v112MushafProBar');
+    const metaStrip = document.getElementById('mushafPageMetaStrip');
+    if (!compactBar) return;
+
+    const sheet = document.createElement('div');
+    sheet.className = 'v112-fs-hud-sheet';
+    compactBar.parentElement.insertBefore(sheet, compactBar);
+    sheet.appendChild(compactBar);
+    if (toolsDrawer) sheet.appendChild(toolsDrawer);
+    if (proBar) sheet.appendChild(proBar);
+    if (metaStrip) sheet.appendChild(metaStrip);
+
+    // Swipe-up on the HUD sheet itself hides it immediately!
+    let sy = 0;
+    sheet.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) sy = e.touches[0].clientY;
+    }, { passive: true });
+    sheet.addEventListener('touchend', (e) => {
+      if (!document.body.classList.contains('mushaf-true-fullscreen')) return;
+      if (e.changedTouches.length === 1 && (e.changedTouches[0].clientY - sy) < -36) {
+        document.body.classList.add('mushaf-fs-hud-hidden');
+      }
+    }, { passive: true });
+  }
+
+  // Hook into v7RenderMushafView so HUD overlay grouping runs on every page render!
+  if (typeof window.v7RenderMushafView === 'function') {
+    const prevRender = window.v7RenderMushafView;
+    window.v7RenderMushafView = function(skipAutoFetch) {
+      prevRender(skipAutoFetch);
+      groupFsHudOverlay();
+      ensureFsPullHandle();
+    };
+  }
+
+  // Pressing Esc in Fullscreen exits Mushaf Fullscreen cleanly
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('mushaf-true-fullscreen')) {
+      if (typeof window.v92ExitMushafFullscreenIfActive === 'function') {
+        window.v92ExitMushafFullscreenIfActive();
+      }
+    }
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureFsPullHandle);
+  else ensureFsPullHandle();
 })();
