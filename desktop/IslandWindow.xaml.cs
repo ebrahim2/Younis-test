@@ -289,8 +289,8 @@ namespace YounisRadioDesktop
             int shownVol = _isMuted ? 0 : _volume;
             VolPctTxt.Text = $"{shownVol}%";
             string geomStr = (_isMuted || shownVol == 0)
-                ? "M16.5,12C16.5,11.53 15.48,8.71 14,7.97V10.18L16.45,12.63C16.48,12.43 16.5,12.22 16.5,12ZM4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73L4.27,3ZM12,4L9.91,6.09L12,8.18V4Z"
-                : "M3,9V15H7L12,20V4L7,9H3ZM16.5,12C16.5,11.53 15.48,8.71 14,7.97V16.02C15.48,15.29 16.5,13.77 16.5,12Z";
+                ? "M16.5,12C16.5,12.03 15.48,8.71 14,7.97V10.18L16.45,12.63C16.48,12.43 16.5,12.22 16.5,12ZM4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73L4.27,3ZM12,4L9.91,6.09L12,8.18V4Z"
+                : "M3,9V15H7L12,20V4L7,9H3ZM16.5,12C16.5,12.03 15.48,8.71 14,7.97V16.02C15.48,15.29 16.5,13.77 16.5,12Z";
             var volGeom = Geometry.Parse(geomStr);
             if (MuteIconPath != null) MuteIconPath.Data = volGeom;
             if (VolMuteInnerPath != null) VolMuteInnerPath.Data = volGeom;
@@ -345,7 +345,7 @@ namespace YounisRadioDesktop
                 {
                     Text = "أضف قنوات إلى المفضلة ⭐ للوصول السريع هنا",
                     Foreground = Brushes.SlateGray,
-                    FontSize = 11.5,
+                    FontSize = 12.0,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     Margin = new Thickness(0, 6, 0, 6)
                 });
@@ -724,7 +724,7 @@ namespace YounisRadioDesktop
                 {
                     string tempExe = Path.Combine(Path.GetTempPath(), "Younis-Radio-Setup-Update.exe");
                     using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/11.5");
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/12.0");
                     byte[] bytes = await http.GetByteArrayAsync(_updateDirectExeUrl);
                     await File.WriteAllBytesAsync(tempExe, bytes);
                     Process.Start(new ProcessStartInfo(tempExe) { Arguments = "/SILENT", UseShellExecute = true });
@@ -816,13 +816,9 @@ namespace YounisRadioDesktop
 
         private void BtnSpRead_Click(object sender, RoutedEventArgs e)
         {
-            // Keep island tucked when reading spiritual reminder
+            // Keep island tucked/closed when clicking read on spiritual reminder
             try { SpiritualPanel.Visibility = Visibility.Collapsed; } catch { }
-        }
-            _suppressHoverUntil = DateTime.UtcNow.AddMilliseconds(1800);
-            _spHideTimer.Stop();
-            SetMode("compact");
-            Opacity = _cfg.GhostOpacity;
+            try { _spHideTimer.Stop(); } catch { }
         }
         private void BtnSpNext_Click(object sender, RoutedEventArgs e) => ShowSpiritualCard(true);
         private void BtnSpCopy_Click(object sender, RoutedEventArgs e)

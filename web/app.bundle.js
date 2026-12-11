@@ -836,7 +836,7 @@ const SPIRITUAL_REMINDERS = [
 /* ===== MODULE: app.js ===== */
 // يونس راديو — المنطق البرمجي الرئيسي (الإصدار v8.0 — Fixed Podcasts + Embedded Logo + 105 Azkar)
 
-const APP_VERSION = 'v11.5';
+const APP_VERSION = 'v12.0';
 
 const STORAGE_KEYS = {
   FAVS: 'arab_radio_favs_v2',
@@ -1153,6 +1153,15 @@ function applyVolume(val, announce = false) {
 // Navigation & Category Switching
 let v98RadioScrollMap = {};
 function switchCategory(catId, opts) {
+  if (catId === 'HOME' || catId === 'ALL') {
+    try {
+      const sb = document.querySelector('.sidebar');
+      const bd = document.querySelector('.sidebar-backdrop');
+      if (sb && sb.classList.contains('open')) sb.classList.remove('open');
+      if (bd && bd.classList.contains('open')) bd.classList.remove('open');
+      document.body.classList.remove('sidebar-open');
+    } catch {}
+  }
   const prevCat = state.activeCategory;
   if (prevCat) {
     v98RadioScrollMap[prevCat] = window.scrollY || 0;
@@ -16855,13 +16864,15 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
 
 
-/* ===== MODULE: v11.5-complete-station-art-universal-view-tafsir-mushaf-tools.js ===== */
-(function initV115Suite() {
+
+
+/* ===== MODULE: v12.0-dual-page-mushaf-full-station-art-auto-close-drawer.js ===== */
+(function initV12Suite() {
 
   // --------------------------------------------------------------------------
   // 1. SHARE CARD STUDIO WITH BOTH IDEA 1 & IDEA 3 + ONE-TAP TOGGLE SWITCH
   // --------------------------------------------------------------------------
-  const V115_PALS = {
+  const V12_PALS = {
     theme: null,
     nabawi: { bg1: '#04231c', bg2: '#093f32', gold: '#e8c45a', accent: '#34d399', text: '#ffffff', quote: '#fef08a', muted: '#a7f3d0', isLight: false },
     royal:  { bg1: '#090b10', bg2: '#151b26', gold: '#f0b90b', accent: '#fde047', text: '#ffffff', quote: '#fef9c3', muted: '#cbd5e1', isLight: false },
@@ -16869,20 +16880,20 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     navy:   { bg1: '#0a1428', bg2: '#162447', gold: '#f6c860', accent: '#38bdf8', text: '#ffffff', quote: '#fef08a', muted: '#bae6fd', isLight: false }
   };
 
-  let v115ShareSt = { payload: null, mode: 'card', ratio: '1:1', pal: 'theme', styleIdea: 'idea1', showWatermark: true, fontDelta: 0 };
-  let v115LogoImg = null;
+  let v12ShareSt = { payload: null, mode: 'card', ratio: '1:1', pal: 'theme', styleIdea: 'idea1', showWatermark: true, fontDelta: 0 };
+  let v12LogoImg = null;
 
   function loadLogoOnce(cb) {
-    if (v115LogoImg && v115LogoImg.complete && v115LogoImg.naturalWidth > 0) { cb(v115LogoImg); return; }
+    if (v12LogoImg && v12LogoImg.complete && v12LogoImg.naturalWidth > 0) { cb(v12LogoImg); return; }
     const im = new Image();
     im.crossOrigin = 'anonymous';
-    im.onload = () => { v115LogoImg = im; cb(im); };
+    im.onload = () => { v12LogoImg = im; cb(im); };
     im.onerror = () => cb(null);
     im.src = './icons/logo-branded.png';
   }
 
   function pickPal(k) {
-    if (k !== 'theme' && V115_PALS[k]) return V115_PALS[k];
+    if (k !== 'theme' && V12_PALS[k]) return V12_PALS[k];
     const cs = getComputedStyle(document.documentElement);
     const tid = document.documentElement.getAttribute('data-theme') || 'nabawi';
     const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade'].includes(tid);
@@ -16953,7 +16964,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     ctx.globalAlpha = 1;
 
     let medalBotY = isStory ? 275 : 210;
-    if (v115ShareSt.showWatermark) {
+    if (v12ShareSt.showWatermark) {
       const medR = isStory ? 74 : 62;
       const medY = isStory ? 185 : 132;
       ctx.save();
@@ -17012,7 +17023,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const availH = availBot - availTop - (info.grade ? 76 : 0);
     const maxW = W - 180;
 
-    let fs = (info.body.length < 75 ? (isStory ? 78 : 70) : (info.body.length < 160 ? (isStory ? 62 : 54) : (isStory ? 48 : 42))) + v115ShareSt.fontDelta * 5;
+    let fs = (info.body.length < 75 ? (isStory ? 78 : 70) : (info.body.length < 160 ? (isStory ? 62 : 54) : (isStory ? 48 : 42))) + v12ShareSt.fontDelta * 5;
     fs = Math.max(28, Math.min(90, fs));
     let lines = wrapQuoteLines(ctx, info.body, fs, maxW);
     while (lines.length * (fs * 1.7) > availH && fs > 28) {
@@ -17068,7 +17079,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
     ctx.globalAlpha = 1;
 
-    if (v115ShareSt.showWatermark && logoImg) {
+    if (v12ShareSt.showWatermark && logoImg) {
       ctx.save();
       ctx.globalAlpha = pal.isLight ? 0.12 : 0.14;
       const wmSz = isStory ? 560 : 460;
@@ -17088,7 +17099,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const availH = availBot - availTop - (info.grade ? 70 : 0);
     const maxW = W - 150;
 
-    let fs = (info.body.length < 75 ? (isStory ? 82 : 74) : (info.body.length < 160 ? (isStory ? 66 : 58) : (isStory ? 52 : 45))) + v115ShareSt.fontDelta * 5;
+    let fs = (info.body.length < 75 ? (isStory ? 82 : 74) : (info.body.length < 160 ? (isStory ? 66 : 58) : (isStory ? 52 : 45))) + v12ShareSt.fontDelta * 5;
     fs = Math.max(30, Math.min(94, fs));
     let lines = wrapQuoteLines(ctx, info.body, fs, maxW);
     while (lines.length * (fs * 1.72) > availH && fs > 30) {
@@ -17123,7 +17134,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       ctx.font = '800 28px Cairo, Tahoma, sans-serif';
       ctx.fillText(info.foot, W - 82, botY);
     }
-    if (v115ShareSt.showWatermark) {
+    if (v12ShareSt.showWatermark) {
       const stSz = 68;
       const sx = 82 + stSz / 2;
       if (logoImg) {
@@ -17141,10 +17152,10 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     }
   }
 
-  function drawV115Card(payload, logoImg) {
-    const isStory = v115ShareSt.ratio === '9:16';
+  function drawV12Card(payload, logoImg) {
+    const isStory = v12ShareSt.ratio === '9:16';
     const W = 1080, H = isStory ? 1920 : 1080;
-    const pal = pickPal(v115ShareSt.pal);
+    const pal = pickPal(v12ShareSt.pal);
     const info = parseShareContent(payload || {});
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
@@ -17159,7 +17170,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
     drawOctagonPattern(ctx, W, H, pal.gold, pal.isLight ? 0.055 : 0.05);
 
-    if (v115ShareSt.styleIdea === 'idea3') {
+    if (v12ShareSt.styleIdea === 'idea3') {
       drawIdea3Card(ctx, W, H, isStory, pal, info, logoImg);
     } else {
       drawIdea1Card(ctx, W, H, isStory, pal, info, logoImg);
@@ -17175,23 +17186,23 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     btn.id = 'v114IdeaSwitchBtn';
     btn.className = 'btn btn-sm v114-idea-btn';
     const syncLbl = () => {
-      btn.textContent = v115ShareSt.styleIdea === 'idea1'
+      btn.textContent = v12ShareSt.styleIdea === 'idea1'
         ? '✨ نمط 1: ميدالية علوية (تبديل لـ 3)'
         : '🏷️ نمط 3: ختم بالزاوية (تبديل لـ 1)';
     };
     syncLbl();
     btn.onclick = () => {
-      v115ShareSt.styleIdea = v115ShareSt.styleIdea === 'idea1' ? 'idea3' : 'idea1';
+      v12ShareSt.styleIdea = v12ShareSt.styleIdea === 'idea1' ? 'idea3' : 'idea1';
       syncLbl();
-      refreshV115SharePreview();
+      refreshV12SharePreview();
     };
     ctrls.appendChild(btn);
   }
 
-  function refreshV115SharePreview() {
-    if (!v115ShareSt.payload) return;
+  function refreshV12SharePreview() {
+    if (!v12ShareSt.payload) return;
     ensureIdeaSwitcherButton();
-    const isCard = v115ShareSt.mode === 'card';
+    const isCard = v12ShareSt.mode === 'card';
     const stage = document.getElementById('v112ShareCardStage');
     const txtBox = document.getElementById('sharePreviewBox');
     const ctrls = document.getElementById('v112ShareControls');
@@ -17209,28 +17220,28 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
     if (isCard) {
       loadLogoOnce((im) => {
-        const c = drawV115Card(v115ShareSt.payload, im);
+        const c = drawV12Card(v12ShareSt.payload, im);
         const imgEl = document.getElementById('v112SharePreviewImg');
         if (imgEl) {
           imgEl.src = c.toDataURL('image/png');
-          imgEl.className = v115ShareSt.ratio === '9:16' ? 'is-story' : 'is-square';
+          imgEl.className = v12ShareSt.ratio === '9:16' ? 'is-story' : 'is-square';
         }
       });
     }
   }
 
-  async function doV115Share(forceSave = false) {
-    const p = v115ShareSt.payload; if (!p) return;
+  async function doV12Share(forceSave = false) {
+    const p = v12ShareSt.payload; if (!p) return;
     const plain = p.plainText || `${p.body || ''}\n— ${p.footer || 'يونس راديو'}`;
-    if (v115ShareSt.mode === 'text' && !forceSave) {
+    if (v12ShareSt.mode === 'text' && !forceSave) {
       if (typeof closeModal === 'function') closeModal('shareSheetModal');
       if (window.AndroidBridge && window.AndroidBridge.shareText) { try { window.AndroidBridge.shareText(plain); return; } catch {} }
       if (navigator.share) { try { await navigator.share({ title: p.header || 'يونس راديو', text: plain }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
       try { await navigator.clipboard.writeText(plain); showToast('تم نسخ النص 📋'); } catch {}
       return;
     }
-    const c = await new Promise(res => loadLogoOnce(im => res(drawV115Card(p, im))));
-    const fname = (p.filename || 'younis-card.png').replace(/\.png$/i, '') + `-${v115ShareSt.styleIdea}` + (v115ShareSt.ratio === '9:16' ? '-story.png' : '.png');
+    const c = await new Promise(res => loadLogoOnce(im => res(drawV12Card(p, im))));
+    const fname = (p.filename || 'younis-card.png').replace(/\.png$/i, '') + `-${v12ShareSt.styleIdea}` + (v12ShareSt.ratio === '9:16' ? '-story.png' : '.png');
     if (typeof closeModal === 'function') closeModal('shareSheetModal');
     if (forceSave) {
       const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = fname; a.click();
@@ -17250,22 +17261,22 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = fname; a.click();
   }
 
-  window.v8OpenShareSheet = function v115OpenShareStudio(payload) {
-    v115ShareSt.payload = payload || {};
-    v115ShareSt.fontDelta = 0;
+  window.v8OpenShareSheet = function v12OpenShareStudio(payload) {
+    v12ShareSt.payload = payload || {};
+    v12ShareSt.fontDelta = 0;
     const prev = document.getElementById('sharePreviewBox');
     if (prev) prev.textContent = payload.plainText || payload.body || '';
     const lbl = document.querySelector('.v112-sign-toggle span');
     if (lbl) lbl.textContent = 'إظهار شعار يونس راديو';
     document.getElementById('shareSheetModal')?.classList.add('open');
     ensureIdeaSwitcherButton();
-    refreshV115SharePreview();
+    refreshV12SharePreview();
   };
 
   // --------------------------------------------------------------------------
-  // 2. COMPLETE STATION & QURRA ARTWORK (TRANSLATIONS, VARIETY SURAHS, QURAN RADIOS, DAWLAT TILAWA, QURRA)
+  // 2. STATION & QURRA ARTWORK (FULL-BLEED COVER FIT + RICH UNIQUE BADGES)
   // --------------------------------------------------------------------------
-  const STATION_ART_CACHE_KEY = 'younis_v115_station_art_cache';
+  const STATION_ART_CACHE_KEY = 'younis_v12_station_art_cache';
   let stationArtCache = {};
   try { stationArtCache = JSON.parse(localStorage.getItem(STATION_ART_CACHE_KEY) || '{}') || {}; } catch {}
 
@@ -17284,7 +17295,6 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     'linear-gradient(135deg,#334155,#0f172a)'
   ];
 
-  // Rich visual identity for Translations, Variety Surahs, Quran Radios, Dawlat Tilawa & Reciters
   const KNOWN_STATION_ART = [
     { rx: /nogoum|نجوم/i, url: 'https://www.nogoumfm.net/wp-content/uploads/2020/03/Nogoum-FM-Logo.png' },
     { rx: /9090|٩٠٩٠/i, url: 'https://www.elradio9090.com/favicon.ico' },
@@ -17315,8 +17325,11 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     { rx: /سكاي\s*نيوز|sky\s*news/i, term: 'Sky News Arabia' }
   ];
 
-  // Make a clean, unique, crisp SVG poster badge for any station when no photo is needed/available
-  // (Translations show language badge + globe/book icon; Variety Surahs show Surah/Recitation art; Dawlat Tilawa shows Crown & reciter name!)
+  function hashStr(s) {
+    let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h) + s.charCodeAt(i);
+    return Math.abs(h);
+  }
+
   function buildRichStationBadgeDataUrl(stName) {
     const h = hashStr(stName);
     const palPairs = [
@@ -17371,11 +17384,6 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
-  function hashStr(s) {
-    let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h) + s.charCodeAt(i);
-    return Math.abs(h);
-  }
-
   let artFetchQueue = [];
   let artFetching = false;
   async function pumpStationArtQueue() {
@@ -17404,7 +17412,6 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
   }
 
   function enhanceStationCoversNow() {
-    // 1. Standard radio station & qurra cards
     document.querySelectorAll('#stationsContainer .station-card').forEach(card => {
       const nameEl = card.querySelector('.station-name');
       const fb = card.querySelector('.v11-cover-art-fallback');
@@ -17422,9 +17429,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
           im.className = 'v113-auto-art';
           im.loading = 'lazy';
           im.referrerPolicy = 'no-referrer';
-          im.onerror = () => {
-            im.src = buildRichStationBadgeDataUrl(stName);
-          };
+          im.onerror = () => { im.src = buildRichStationBadgeDataUrl(stName); };
           fb.parentElement.insertBefore(im, fb);
         }
         im.src = url;
@@ -17448,7 +17453,6 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       }
     });
 
-    // 2. Dawlat Tilawa cards (give each reciter a distinct badge/portrait!)
     document.querySelectorAll('.v10-dawlat-card').forEach(dCard => {
       const titleEl = dCard.querySelector('.v10-dawlat-title, h4, h3, strong');
       const icoEl = dCard.querySelector('.v10-dawlat-icon, .v10-dawlat-badge');
@@ -17465,8 +17469,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     pumpStationArtQueue();
   }
 
-  // Auto-Fetch Real Posters for All 50 Podcast Cards
-  const POD_ART_KEY = 'younis_v115_pod_art_cache';
+  const POD_ART_KEY = 'younis_v12_pod_art_cache';
   let podArtCache = {};
   try { podArtCache = JSON.parse(localStorage.getItem(POD_ART_KEY) || '{}') || {}; } catch {}
 
@@ -17567,11 +17570,18 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
   }
 
   // --------------------------------------------------------------------------
-  // 5. MUSHAF PRO FULLSCREEN + INSTANT AYAH TAFSIR ON WEB & DESKTOP (DOUBLE-CLICK + LONG-PRESS)
+  // 5. MUSHAF DUAL-PAGE SPREAD ("صفحتان متقابلتان") FOR DESKTOP / TV + TAFSIR + FULL-HEIGHT PAPER
   // --------------------------------------------------------------------------
+  const DUAL_SPREAD_KEY = 'younis_v12_mushaf_dual_spread';
+  const mushafCompanionCache = {};
+
+  function isDualSpreadActive() {
+    return localStorage.getItem(DUAL_SPREAD_KEY) === '1' && window.innerWidth >= 880;
+  }
+
   function wireInstantAyahTafsirOnCanvas(canvas) {
-    if (!canvas || canvas.dataset.v115TafsirBound) return;
-    canvas.dataset.v115TafsirBound = '1';
+    if (!canvas || canvas.dataset.v12TafsirBound) return;
+    canvas.dataset.v12TafsirBound = '1';
     canvas.addEventListener('dblclick', (e) => {
       const span = e.target.closest ? e.target.closest('.ayah-clickable') : null;
       if (!span) return;
@@ -17587,7 +17597,41 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     });
   }
 
-  function enhanceMushafV113() {
+  async function renderCompanionPage(pageNum, targetBox) {
+    if (!targetBox || pageNum < 1 || pageNum > 604) return;
+    targetBox.innerHTML = `<div style="text-align:center;padding:30px;opacity:0.7;">⏳ جاري تحميل صفحة ${pageNum}...</div>`;
+    try {
+      let data = mushafCompanionCache[pageNum];
+      if (!data) {
+        const res = await fetch(`https://api.alquran.cloud/v1/page/${pageNum}/quran-uthmani`);
+        if (!res.ok) throw new Error('HTTP');
+        const json = await res.json();
+        data = json?.data?.ayahs || [];
+        mushafCompanionCache[pageNum] = data;
+      }
+      if (!data.length) { targetBox.innerHTML = ''; return; }
+      const htmlAyahs = data.map(a => {
+        const sNum = a.surah?.number || 1;
+        const aNum = a.numberInSurah || 1;
+        const txt = (a.text || '').replace(/بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\s*/u, '');
+        const surahBanner = aNum === 1
+          ? `<div class="mushaf-surah-banner" style="margin:10px 0;padding:7px 14px;border-radius:10px;text-align:center;font-weight:800;font-size:0.72em;border:1px solid rgba(180,130,50,0.45);">سُورَةُ ${a.surah?.name || ''}</div>`
+          : '';
+        return `${surahBanner}<span class="ayah-clickable" data-msurah="${sNum}" data-mayah="${aNum}" title="انقر مرتين أو اضغط مطوّلاً للتفسير">${txt} <span class="ayah-num-badge">${aNum}</span></span>`;
+      }).join(' ');
+      targetBox.innerHTML = `
+        <div class="v12-companion-header">صفحة ${pageNum} • ${data[0]?.surah?.name || ''}</div>
+        <div class="v12-companion-ayahs">${htmlAyahs}</div>
+        <div class="mushaf-page-footer-num">— صفحة ${pageNum} من 604 —</div>
+      `;
+      wireInstantAyahTafsirOnCanvas(targetBox);
+    } catch {
+      targetBox.innerHTML = `<div style="text-align:center;padding:20px;opacity:0.7;">تعذر تحميل صفحة ${pageNum}</div>`;
+    }
+  }
+
+  function enhanceMushafV12() {
+    const panel = document.getElementById('mushafPanel');
     const canvas = document.getElementById('mushafPageCanvas');
     const sheet = document.querySelector('#mushafPanel .v112-fs-hud-sheet');
     if (sheet && !sheet.querySelector('#v113FsHideHudBtn')) {
@@ -17600,40 +17644,77 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       };
     }
 
-    if (canvas) {
-      wireInstantAyahTafsirOnCanvas(canvas);
-      const meta = document.getElementById('mushafPageMetaStrip')?.textContent || '';
-      const pm = meta.match(/صفحة\s*(\d+)/);
-      const pNum = pm ? parseInt(pm[1], 10) : 0;
-      canvas.classList.toggle('v113-mushaf-opening-page', pNum === 1 || pNum === 2);
+    // Add "صفحتان متقابلتان" toggle button in Mushaf controls bar
+    const mBar = document.querySelector('.mushaf-compact-bar');
+    if (mBar && !document.getElementById('v12DualSpreadBtn')) {
+      const dBtn = document.createElement('button');
+      dBtn.type = 'button';
+      dBtn.id = 'v12DualSpreadBtn';
+      dBtn.className = 'btn btn-sm v12-dual-btn';
+      const syncSpreadBtn = () => {
+        const on = localStorage.getItem(DUAL_SPREAD_KEY) === '1';
+        dBtn.textContent = on ? '📖 صفحتان (مفعّل)' : '📖 صفحتان';
+        dBtn.classList.toggle('btn-gold', on);
+      };
+      syncSpreadBtn();
+      dBtn.onclick = () => {
+        const next = localStorage.getItem(DUAL_SPREAD_KEY) !== '1';
+        localStorage.setItem(DUAL_SPREAD_KEY, next ? '1' : '0');
+        syncSpreadBtn();
+        enhanceMushafV12();
+      };
+      mBar.appendChild(dBtn);
+    }
 
-      const footerEl = canvas.querySelector('.mushaf-page-footer-num');
-      if (footerEl && !canvas.querySelector('.v113-mushaf-text-body')) {
-        const bodyDiv = document.createElement('div');
-        bodyDiv.className = 'v113-mushaf-text-body';
-        while (canvas.firstChild && canvas.firstChild !== footerEl) {
-          bodyDiv.appendChild(canvas.firstChild);
-        }
-        canvas.insertBefore(bodyDiv, footerEl);
+    if (!canvas || !panel) return;
+    wireInstantAyahTafsirOnCanvas(canvas);
+
+    const meta = document.getElementById('mushafPageMetaStrip')?.textContent || '';
+    const pm = meta.match(/صفحة\s*(\d+)/);
+    const pNum = pm ? parseInt(pm[1], 10) : 0;
+    canvas.classList.toggle('v113-mushaf-opening-page', pNum === 1 || pNum === 2);
+
+    const footerEl = canvas.querySelector('.mushaf-page-footer-num');
+    if (footerEl && !canvas.querySelector('.v113-mushaf-text-body')) {
+      const bodyDiv = document.createElement('div');
+      bodyDiv.className = 'v113-mushaf-text-body';
+      while (canvas.firstChild && canvas.firstChild !== footerEl) {
+        bodyDiv.appendChild(canvas.firstChild);
       }
+      canvas.insertBefore(bodyDiv, footerEl);
+    }
 
-      if (document.body.classList.contains('mushaf-true-fullscreen') && pNum > 2) {
-        const bodyDiv = canvas.querySelector('.v113-mushaf-text-body');
-        if (bodyDiv && bodyDiv.textContent.trim().length > 40) {
-          const targetH = window.innerHeight * 0.80;
-          let fs = parseFloat(getComputedStyle(canvas).fontSize) || 28;
-          if (bodyDiv.scrollHeight < targetH * 0.72 && fs < 38) {
-            const boost = Math.min(38, Math.round(fs * Math.sqrt(targetH / Math.max(120, bodyDiv.scrollHeight))));
-            canvas.style.fontSize = boost + 'px';
-          }
+    // Dual-page spread on wide/TV screens (when enabled & page < 604)
+    let spreadWrap = panel.querySelector('.v12-mushaf-spread-wrap');
+    if (isDualSpreadActive() && pNum >= 1 && pNum < 604) {
+      panel.classList.add('v12-dual-spread-active');
+      if (!spreadWrap) {
+        spreadWrap = document.createElement('div');
+        spreadWrap.className = 'v12-mushaf-spread-wrap';
+        canvas.parentElement.insertBefore(spreadWrap, canvas);
+      }
+      let leftPane = spreadWrap.querySelector('.v12-spread-left');
+      if (!leftPane) {
+        leftPane = document.createElement('div');
+        leftPane.className = 'v12-spread-left mushaf-page-canvas';
+      }
+      // Keep primary page on right (RTL) and next page on left
+      if (spreadWrap.firstChild !== canvas) spreadWrap.appendChild(canvas);
+      if (spreadWrap.children[1] !== leftPane) spreadWrap.appendChild(leftPane);
+      renderCompanionPage(pNum + 1, leftPane);
+    } else {
+      panel.classList.remove('v12-dual-spread-active');
+      if (spreadWrap) {
+        const leftPane = spreadWrap.querySelector('.v12-spread-left');
+        if (leftPane) leftPane.remove();
+        if (canvas.parentElement === spreadWrap) {
+          spreadWrap.parentElement.insertBefore(canvas, spreadWrap);
         }
+        spreadWrap.remove();
       }
     }
   }
 
-  // --------------------------------------------------------------------------
-  // 6. SIDEBAR "أدوات وأوضاع ذكية" CLEAN COLLAPSE/EXPAND SYNC
-  // --------------------------------------------------------------------------
   function ensureSidebarToolsToggleWorks() {
     const tHead = document.getElementById('v11ToolsAccHead');
     const tBody = document.getElementById('v11SidebarTools');
@@ -17654,37 +17735,37 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     document.documentElement.style.setProperty('--android-cutout-top', val + 'px');
   };
 
-  function wireV115All() {
+  function wireV12All() {
     const tCard = document.getElementById('v112ShareTabCard');
     const tText = document.getElementById('v112ShareTabText');
-    if (tCard) tCard.onclick = () => { v115ShareSt.mode = 'card'; refreshV115SharePreview(); };
-    if (tText) tText.onclick = () => { v115ShareSt.mode = 'text'; refreshV115SharePreview(); };
+    if (tCard) tCard.onclick = () => { v12ShareSt.mode = 'card'; refreshV12SharePreview(); };
+    if (tText) tText.onclick = () => { v12ShareSt.mode = 'text'; refreshV12SharePreview(); };
     ['v112RatioSquare', 'v112RatioStory'].forEach(id => {
       const b = document.getElementById(id);
       if (b) b.onclick = () => {
-        v115ShareSt.ratio = b.getAttribute('data-ratio') || '1:1';
-        document.getElementById('v112RatioSquare')?.classList.toggle('active', v115ShareSt.ratio === '1:1');
-        document.getElementById('v112RatioStory')?.classList.toggle('active', v115ShareSt.ratio === '9:16');
-        refreshV115SharePreview();
+        v12ShareSt.ratio = b.getAttribute('data-ratio') || '1:1';
+        document.getElementById('v112RatioSquare')?.classList.toggle('active', v12ShareSt.ratio === '1:1');
+        document.getElementById('v112RatioStory')?.classList.toggle('active', v12ShareSt.ratio === '9:16');
+        refreshV12SharePreview();
       };
     });
     document.querySelectorAll('#v112ShareSwatches .v112-swatch').forEach(sw => {
       sw.onclick = () => {
-        v115ShareSt.pal = sw.getAttribute('data-pal') || 'theme';
+        v12ShareSt.pal = sw.getAttribute('data-pal') || 'theme';
         document.querySelectorAll('#v112ShareSwatches .v112-swatch').forEach(x => x.classList.toggle('active', x === sw));
-        refreshV115SharePreview();
+        refreshV12SharePreview();
       };
     });
     const wmChk = document.getElementById('v112ShareShowSign');
-    if (wmChk) wmChk.onchange = () => { v115ShareSt.showWatermark = wmChk.checked; refreshV115SharePreview(); };
+    if (wmChk) wmChk.onchange = () => { v12ShareSt.showWatermark = wmChk.checked; refreshV12SharePreview(); };
     const fDec = document.getElementById('v112ShareFontDec');
     const fInc = document.getElementById('v112ShareFontInc');
-    if (fDec) fDec.onclick = () => { v115ShareSt.fontDelta = Math.max(-4, v115ShareSt.fontDelta - 1); refreshV115SharePreview(); };
-    if (fInc) fInc.onclick = () => { v115ShareSt.fontDelta = Math.min(4, v115ShareSt.fontDelta + 1); refreshV115SharePreview(); };
+    if (fDec) fDec.onclick = () => { v12ShareSt.fontDelta = Math.max(-4, v12ShareSt.fontDelta - 1); refreshV12SharePreview(); };
+    if (fInc) fInc.onclick = () => { v12ShareSt.fontDelta = Math.min(4, v12ShareSt.fontDelta + 1); refreshV12SharePreview(); };
     const prim = document.getElementById('v112SharePrimaryBtn');
-    if (prim) prim.onclick = () => doV115Share(false);
+    if (prim) prim.onclick = () => doV12Share(false);
     const sv = document.getElementById('shareSavePngOptBtn');
-    if (sv) sv.onclick = () => doV115Share(true);
+    if (sv) sv.onclick = () => doV12Share(true);
 
     ensureIdeaSwitcherButton();
     ensureSidebarToolsToggleWorks();
@@ -17707,8 +17788,8 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       const prevM = window.v7RenderMushafView;
       window.v7RenderMushafView = function(skip) {
         prevM(skip);
-        setTimeout(enhanceMushafV113, 80);
-        setTimeout(enhanceMushafV113, 500);
+        setTimeout(enhanceMushafV12, 80);
+        setTimeout(enhanceMushafV12, 500);
       };
     }
 
@@ -17718,15 +17799,16 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     }
     const mPanel = document.getElementById('mushafPanel');
     if (mPanel && typeof MutationObserver !== 'undefined') {
-      new MutationObserver(() => setTimeout(enhanceMushafV113, 60)).observe(mPanel, { childList: true, subtree: true });
+      new MutationObserver(() => setTimeout(enhanceMushafV12, 60)).observe(mPanel, { childList: true, subtree: true });
     }
 
     enhanceHomeQuickPills();
     setupDesktopSpeedDialToggle();
     setTimeout(enhanceStationCoversNow, 250);
     setTimeout(enrichPodcastPosters, 400);
+    setTimeout(enhanceMushafV12, 300);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireV115All);
-  else wireV115All();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireV12All);
+  else wireV12All();
 })();

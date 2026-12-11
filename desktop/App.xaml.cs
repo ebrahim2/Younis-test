@@ -10,7 +10,7 @@ namespace YounisRadioDesktop
 {
     public partial class App : Application
     {
-        public const string AppVersionTag = "v11.5";
+        public const string AppVersionTag = "v12.0";
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "YounisRadioDesktop";
 
@@ -109,7 +109,7 @@ namespace YounisRadioDesktop
         {
             _trayIcon = new Forms.NotifyIcon
             {
-                Text = "يونس راديو v11.5 — الجزيرة العائمة الشفافة",
+                Text = "يونس راديو v12.0 — الجزيرة العائمة الشفافة",
                 Visible = true
             };
 

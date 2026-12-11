@@ -68,8 +68,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         const val PRAYER_NOTIF_ID = 5102
         const val UPDATE_NOTIF_ID = 5103
         private const val REQ_PERMS = 5110
-        private const val CURRENT_VERSION_NUM = 11.5
-        private const val CURRENT_VERSION_CODE = 115
+        private const val CURRENT_VERSION_NUM = 12.0
+        private const val CURRENT_VERSION_CODE = 120
         private const val FRIDAY_NOTIF_ID = 5104
     }
 
@@ -435,7 +435,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 9000
             conn.readTimeout = 9000
-            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/11.5")
+            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/12.0")
             val code = conn.responseCode
             val loc = conn.getHeaderField("Location") ?: ""
             conn.disconnect()
@@ -450,7 +450,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val conn = URL("https://api.github.com/repos/ebrahim2/Younis-test/releases/latest").openConnection() as HttpURLConnection
             conn.connectTimeout = 9000
             conn.readTimeout = 9000
-            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/11.5")
+            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/12.0")
             if (conn.responseCode == 200) {
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
@@ -858,7 +858,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         c.instanceFollowRedirects = false
                         c.connectTimeout = 15000
                         c.readTimeout = 30000
-                        c.setRequestProperty("User-Agent", "YounisRadioAndroid/11.5")
+                        c.setRequestProperty("User-Agent", "YounisRadioAndroid/12.0")
                         val code = c.responseCode
                         if (code in 301..308) {
                             val loc = c.getHeaderField("Location") ?: break

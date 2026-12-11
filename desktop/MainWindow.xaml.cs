@@ -286,7 +286,7 @@ namespace YounisRadioDesktop
 
                 core.WebMessageReceived += Core_WebMessageReceived;
 
-                // v11.5 True Fullscreen Support for Mushaf (hides Windows title bar & taskbar cleanly!)
+                // v12.0 True Fullscreen Support for Mushaf (hides Windows title bar & taskbar cleanly!)
                 WindowState _preFsState = WindowState.Normal;
                 core.ContainsFullScreenElementChanged += (_, __) =>
                 {
@@ -344,7 +344,7 @@ namespace YounisRadioDesktop
             {
                 await Task.Delay(5000);
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/11.5");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/12.0");
                 var resp = await http.GetAsync("https://api.github.com/repos/ebrahim2/Younis-test/releases/latest");
                 if (!resp.IsSuccessStatusCode) return;
 

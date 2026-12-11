@@ -209,7 +209,7 @@
         <!-- Auto-Update Banner -->
         <Border x:Name="UpdateBanner" Background="#2E10B981" BorderBrush="#34D399" BorderThickness="1" CornerRadius="12" Padding="10,6" Margin="0,0,0,9" Visibility="Collapsed">
           <Grid>
-            <TextBlock x:Name="UpdateBannerTxt" Text="تحديث جديد متاح!" Foreground="#A7F3D0" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+            <TextBlock x:Name="UpdateBannerTxt" Text="تحديث جديد متاح!" Foreground="#A7F3D0" FontSize="12.0" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Left"/>
             <Button x:Name="BtnDownloadUpdate" Content="تحديث الآن" Style="{StaticResource RewardChipBtn}" Padding="10,2.5" FontSize="11" HorizontalAlignment="Right" Click="BtnDownloadUpdate_Click"/>
           </Grid>
         </Border>
@@ -315,7 +315,7 @@
             <Grid Margin="0,0,0,7">
               <Button x:Name="BtnTasbihPhrase" Content="سبحان الله ▾" Style="{StaticResource ChipBtn}" Padding="10,3" HorizontalAlignment="Left" Click="BtnTasbihPhrase_Click"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <TextBlock x:Name="TasbihTodayTxt" Text="اليوم: 0" Foreground="#FCD34D" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBlock x:Name="TasbihTodayTxt" Text="اليوم: 0" Foreground="#FCD34D" FontSize="12.0" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <Button x:Name="BtnTasbihReset" Content="↺" Style="{StaticResource SmallVolBtn}" Width="24" Height="24" FontSize="12" Click="BtnTasbihReset_Click"/>
               </StackPanel>
             </Grid>
@@ -332,15 +332,15 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="شفافية التخفي" Foreground="#94A3B8" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+              <TextBlock Grid.Column="0" Text="شفافية التخفي" Foreground="#94A3B8" FontSize="12.0" VerticalAlignment="Center" Margin="0,0,8,0"/>
               <Slider x:Name="OpacitySlider" Grid.Column="1" Minimum="10" Maximum="95" Value="26" VerticalAlignment="Center" ValueChanged="OpacitySlider_ValueChanged" FlowDirection="LeftToRight"/>
-              <TextBlock x:Name="OpacityPctTxt" Grid.Column="2" Text="26%" Foreground="#34D399" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+              <TextBlock x:Name="OpacityPctTxt" Grid.Column="2" Text="26%" Foreground="#34D399" FontSize="12.0" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </Grid>
-            <CheckBox x:Name="ChkStartWithWin" Content="التشغيل التلقائي مع الويندوز" Foreground="#E2E8F0" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5" Checked="ChkStartWithWin_Changed" Unchecked="ChkStartWithWin_Changed"/>
-            <CheckBox x:Name="ChkSmartPause" Content="إيقاف تلقائي عند المكالمات وقفل الشاشة" Foreground="#E2E8F0" FontSize="11.5" FontWeight="SemiBold" IsChecked="True" Margin="0,0,0,7" Checked="ChkSmartPause_Changed" Unchecked="ChkSmartPause_Changed"/>
+            <CheckBox x:Name="ChkStartWithWin" Content="التشغيل التلقائي مع الويندوز" Foreground="#E2E8F0" FontSize="12.0" FontWeight="SemiBold" Margin="0,0,0,5" Checked="ChkStartWithWin_Changed" Unchecked="ChkStartWithWin_Changed"/>
+            <CheckBox x:Name="ChkSmartPause" Content="إيقاف تلقائي عند المكالمات وقفل الشاشة" Foreground="#E2E8F0" FontSize="12.0" FontWeight="SemiBold" IsChecked="True" Margin="0,0,0,7" Checked="ChkSmartPause_Changed" Unchecked="ChkSmartPause_Changed"/>
             <Grid Margin="0,0,0,5">
               <Button x:Name="BtnInterval" Content="ذِكر كل 5 د" Style="{StaticResource ChipBtn}" HorizontalAlignment="Left" Padding="10,4" Click="BtnInterval_Click"/>
-              <TextBlock x:Name="StatsLineTxt" Text="0  •  0" Foreground="#34D399" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+              <TextBlock x:Name="StatsLineTxt" Text="0  •  0" Foreground="#34D399" FontSize="12.0" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Right"/>
             </Grid>
             <TextBlock Text="اختصارات الويندوز: Ctrl+Alt+Space (تشغيل) • ↑↓ (صوت) • ←→ (قناة) • K (بحث سريع)" Foreground="#94A3B8" FontSize="10" TextWrapping="Wrap"/>
           </StackPanel>
@@ -350,7 +350,7 @@
         <Border BorderBrush="#22FFFFFF" BorderThickness="0,1,0,0" Padding="0,8,0,0">
           <Grid>
             <Button x:Name="BtnSwitchEdge" Content="يسار" Style="{StaticResource ChipBtn}" Padding="9,3" FontSize="11" HorizontalAlignment="Left" Click="BtnSwitchEdge_Click"/>
-            <TextBlock x:Name="FooterPrayerTxt" Text="--" Foreground="#FCD34D" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="FooterPrayerTxt" Text="--" Foreground="#FCD34D" FontSize="12.0" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center"/>
             <Button x:Name="BtnToggleSettings" Content="الإعدادات" Style="{StaticResource ChipBtn}" Padding="9,3" FontSize="11" HorizontalAlignment="Right" Click="BtnToggleSettings_Click"/>
           </Grid>
         </Border>
