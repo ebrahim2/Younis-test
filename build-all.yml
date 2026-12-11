@@ -1,0 +1,168 @@
+name: Build & Release Younis Radio (Web + Android + Windows v11.2)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "اختر المنصة المطلوب بناؤها"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - android
+          - windows
+          - web
+      publish_release:
+        description: "نشر Release موحّد بروابط التحميل؟"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "younis-radio-monorepo-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  deploy-web:
+    name: Deploy Web (GitHub Pages)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'web' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Web Folder Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-android:
+    name: Build Signed Android APK (v11.2)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'android' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync Web UI into Android Assets (Single Source of Truth)
+        run: |
+          rm -rf android/app/src/main/assets/www
+          mkdir -p android/app/src/main/assets/www
+          cp -r web/. android/app/src/main/assets/www/
+          if [ -f android/app/src/main/res/values/themes.xml ] && [ -f android/app/src/main/res/values/styles.xml ]; then
+            rm -f android/app/src/main/res/values/styles.xml
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Signed Release Android APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare Android Release Files
+        run: |
+          mkdir -p android/release-out
+          cp android/app/build/outputs/apk/release/app-release.apk android/release-out/Younis-Radio-v11.2.apk
+          cp android/app/build/outputs/apk/release/app-release.apk android/release-out/Younis-Radio-Android.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Younis-Radio-Android-v11.2
+          path: android/release-out/*
+
+  build-windows:
+    name: Build Windows Setup & Portable (v11.2)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'windows' }}
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync Web UI into Desktop wwwroot (Single Source of Truth)
+        shell: pwsh
+        run: |
+          if (Test-Path desktop/wwwroot) { Remove-Item -Recurse -Force desktop/wwwroot }
+          Copy-Item -Recurse -Force web desktop/wwwroot
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish Standalone Windows App (win-x64)
+        working-directory: desktop
+        run: |
+          dotnet publish YounisRadioDesktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ./publish
+
+      - name: Build Windows Installer (Inno Setup) & Portable ZIP
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc installer.iss
+          New-Item -ItemType Directory -Force -Path ./release-out | Out-Null
+          Copy-Item ./installer-out/Younis-Radio-Setup-v11.2.exe ./release-out/Younis-Radio-Setup-v11.2.exe -Force
+          Copy-Item ./installer-out/Younis-Radio-Setup-v11.2.exe ./release-out/Younis-Radio-Setup.exe -Force
+          Compress-Archive -Path ./publish/* -DestinationPath ./release-out/Younis-Radio-Windows-v11.2-Portable.zip -Force
+
+      - name: Upload Windows Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Younis-Radio-Windows-v11.2
+          path: desktop/release-out/*
+
+  publish-release:
+    name: Publish Unified GitHub Release (v11.2)
+    needs: [ build-android, build-windows ]
+    if: ${{ always() && !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.publish_release == true) && (needs.build-android.result == 'success' || needs.build-windows.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Younis-Radio-*
+          path: release-files
+          merge-multiple: true
+
+      - name: List Prepared Release Files
+        run: ls -lh release-files/
+
+      - name: Publish Unified Release (Android + Windows)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v11.2
+          name: "يونس راديو — الإصدار الموحّد v11.2 (أندرويد + ويندوز)"
+          make_latest: true
+          files: release-files/*

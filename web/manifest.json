@@ -1,0 +1,99 @@
+{
+  "id": "./",
+  "name": "يونس راديو — القرآن الكريم والإذاعات العربية",
+  "short_name": "يونس راديو",
+  "description": "تطبيق راديو عربي وإسلامي متكامل: القرآن الكريم مع التفسير والختمة، الإذاعات العربية، الأذكار التفاعلية، بوصلة القبلة، البودكاست، مواقيت الصلاة، ووضع السيارة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait-primary",
+  "background_color": "#070d19",
+  "theme_color": "#10b981",
+  "categories": [
+    "music",
+    "entertainment",
+    "lifestyle"
+  ],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "إذاعة القرآن الكريم",
+      "short_name": "القرآن",
+      "url": "./index.html?ch=cairo",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "أذكار الصباح والمساء",
+      "short_name": "الأذكار",
+      "url": "./index.html?tool=azkar",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "بوصلة القبلة",
+      "short_name": "القبلة",
+      "url": "./index.html?tool=qibla",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "وضع السيارة",
+      "short_name": "السيارة",
+      "url": "./index.html?mode=car",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}
