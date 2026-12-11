@@ -836,7 +836,7 @@ const SPIRITUAL_REMINDERS = [
 /* ===== MODULE: app.js ===== */
 // يونس راديو — المنطق البرمجي الرئيسي (الإصدار v8.0 — Fixed Podcasts + Embedded Logo + 105 Azkar)
 
-const APP_VERSION = 'v11.2';
+const APP_VERSION = 'v11.3';
 
 const STORAGE_KEYS = {
   FAVS: 'arab_radio_favs_v2',
@@ -1718,7 +1718,7 @@ function playStreamUrl(url, resumeAtSec = 0) {
     audio.volume = audio.muted ? 0 : Math.min(0.15, state.targetVolume);
     audio.playbackRate = state.currentSurah ? SPEED_OPTIONS[state.speedIdx] : 1;
     audio.play()
-      .then(() => fadeAudioTo(state.targetVolume, 650))
+      .then(() => fadeAudioTo(state.targetVolume, 100))
       .catch(handlePlayError);
   };
 
@@ -1761,7 +1761,6 @@ function playStation(station) {
   if (window.v8ShowMiniPlayer) window.v8ShowMiniPlayer(true);
   updateChannelIndexBadge();
   syncPlayingCardUI();
-  renderNavAndTabs();
 }
 
 function playSurah(station, surahNum) {
@@ -2219,8 +2218,23 @@ async function runHealthCheck() {
 
 // Live Directory Fetcher
 async function fetchDirectory(type, value) {
-  state.directoryLoading = true;
-  renderStations();
+  const cacheKey = `younis_dir_cache_v113_${type}_${value}`;
+  let servedFromCache = false;
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+    if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
+      state.directoryStations = cached.items;
+      state.directoryLoading = false;
+      servedFromCache = true;
+      renderStations();
+      if (Date.now() - (cached.ts || 0) < 15 * 60 * 1000) return;
+    }
+  } catch {}
+
+  if (!servedFromCache) {
+    state.directoryLoading = true;
+    renderStations();
+  }
 
   let endpoint = '';
   if (type === 'country') {
@@ -2231,19 +2245,40 @@ async function fetchDirectory(type, value) {
     endpoint = `/json/stations/byname/${encodeURIComponent(value)}?limit=60&order=clickcount&reverse=true&hidebroken=true`;
   }
 
-  let data = null;
-  for (const base of RADIO_API_MIRRORS) {
+  const fetchMirror = async (base) => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tmr = ctrl ? setTimeout(() => ctrl.abort(), 5500) : null;
     try {
-      const res = await fetch(base + endpoint);
-      if (res.ok) { data = await res.json(); break; }
-    } catch {}
-  }
+      const res = await fetch(base + endpoint, ctrl ? { signal: ctrl.signal } : undefined);
+      if (tmr) clearTimeout(tmr);
+      if (!res.ok) throw new Error('HTTP');
+      const j = await res.json();
+      if (!Array.isArray(j)) throw new Error('BAD');
+      return j;
+    } catch (e) {
+      if (tmr) clearTimeout(tmr);
+      throw e;
+    }
+  };
+
+  let data = null;
+  try {
+    if (typeof Promise.any === 'function') {
+      data = await Promise.any(RADIO_API_MIRRORS.map(fetchMirror));
+    } else {
+      for (const base of RADIO_API_MIRRORS) {
+        try { data = await fetchMirror(base); break; } catch {}
+      }
+    }
+  } catch {}
 
   state.directoryLoading = false;
   if (!data) {
-    state.directoryStations = [];
-    renderStations();
-    showToast('تعذر الاتصال بالدليل العالمي، تأكد من الإنترنت');
+    if (!servedFromCache) {
+      state.directoryStations = [];
+      renderStations();
+      showToast('تعذر الاتصال بالدليل العالمي، تأكد من الإنترنت');
+    }
     return;
   }
 
@@ -2268,6 +2303,9 @@ async function fetchDirectory(type, value) {
       isDirectory: true
     }));
 
+  try {
+    localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), items: state.directoryStations }));
+  } catch {}
   renderStations();
 }
 
@@ -13136,7 +13174,9 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       if (dEl && typeof formatTimeMMSS === 'function') dEl.textContent = formatTimeMMSS(durSec);
       if (sEl) sEl.value = String(Math.min(100, Math.round((curSec / durSec) * 100)));
       if (state.currentSurah && curSec > 2) {
-        const pk = `${state.currentSurah.station.id}:${state.currentSurah.surahNum}`;
+        const pk = state.currentSurah.isPodcast && state.currentStation
+          ? state.currentStation.id
+          : `${state.currentSurah.station.id}:${state.currentSurah.surahNum}`;
         state.surahPositions[pk] = curSec;
         if (curSec % 6 === 0) saveJSON(STORAGE_KEYS.SURAH_POS, state.surahPositions);
       }
@@ -13411,7 +13451,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
   async function checkV10Updates() {
     const isAnd = !!(window.AndroidBridge), isDesk = !!(window.chrome && window.chrome.webview);
     if (!isAnd && !isDesk) return;
-    const repo = isAnd ? 'ebrahim2/YounisRadio-Android' : 'ebrahim2/Younis-Radio-Desktop';
+    const repo = isAnd ? 'ebrahim2/Younis-test' : 'ebrahim2/Younis-test';
     try {
       const resp = await fetch(`https://api.github.com/repos/${repo}/releases/latest`); if (!resp.ok) return;
       const data = await resp.json(), latestTag = (data.tag_name || '').trim();
@@ -15227,7 +15267,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
 /* ===== MODULE: v11.1-sidebar-reorder-podcast-studio-island-theme-sync.js ===== */
 (function initV111PolishedSuite() {
-  const POD_CATALOG = [{"id": "ps_shaarawi", "cat": "religious", "name": "تفسير وخواطر الشعراوي", "sub": "ديني وتفسير", "badge": "لقاء الإيمان", "icon": "🕌", "grad": "linear-gradient(135deg,#065f46,#0f172a)", "archiveIds": ["moharram1965_gmail_0707", "Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm"], "img": "https://archive.org/services/img/moharram1965_gmail_0707"}, {"id": "ps_kishk", "cat": "religious", "name": "خطب الشيخ عبد الحميد كشك", "sub": "خطب ومواعظ", "badge": "385 محاضرة", "icon": "🎙️", "grad": "linear-gradient(135deg,#78350f,#1e293b)", "archiveIds": ["Lectures-voice-abd-hamid-Kishk-mp3_koonoz_blogspot_com_3", "Way2sona_20160402_2226"], "img": "https://archive.org/services/img/Lectures-voice-abd-hamid-Kishk-mp3_koonoz_blogspot_com_3"}, {"id": "ps_waai", "cat": "religious", "name": "بودكاست وعي", "sub": "ديني وتربوي", "badge": "تزكية النفس", "icon": "🌿", "grad": "linear-gradient(135deg,#047857,#022c22)", "rss": "https://anchor.fm/s/132c96c0/podcast/rss", "itunesQuery": "بودكاست وعي", "img": ""}, {"id": "ps_qasas_quran", "cat": "religious", "name": "قصص القرآن والأنبياء", "sub": "قصص صوتية", "badge": "نبيل العوضي", "icon": "📖", "grad": "linear-gradient(135deg,#92400e,#064e3b)", "archiveIds": ["Nabil_Al_Awadi_Stories_Of_The_Prophets", "qasas-anbiya"], "img": "https://archive.org/services/img/Nabil_Al_Awadi_Stories_Of_The_Prophets"}, {"id": "ps_rare_tilawat", "cat": "religious", "name": "تلاوات نادرة وخاشعة", "sub": "قرآن كريم", "badge": "تشغيل فوري", "icon": "✨", "grad": "linear-gradient(135deg,#0f766e,#1e1b4b)", "curatedId": "pod-seerah-direct", "img": ""}, {"id": "ps_seerah_nabawiya", "cat": "religious", "name": "السيرة النبوية (راغب السرجاني)", "sub": "سيرة وتاريخ", "badge": "سلسلة كاملة", "icon": "🕋", "grad": "linear-gradient(135deg,#115e59,#1e293b)", "archiveIds": ["040_20211108", "sera_nabawia_dr_ragheb"], "img": "https://archive.org/services/img/040_20211108"}, {"id": "ps_alf_leila", "cat": "heritage", "name": "ألف ليلة وليلة (الإذاعة المصرية)", "sub": "تراث إذاعي", "badge": "زوزو نبيل", "icon": "🌙", "grad": "linear-gradient(135deg,#5b2333,#2c1654)", "archiveIds": ["samir_cat0304_yahoo_20160307_1554", "10-2022_20220429_1327", "20220415_20220415_0133"], "img": "https://archive.org/services/img/samir_cat0304_yahoo_20160307_1554"}, {"id": "ps_saa_lealbak", "cat": "heritage", "name": "ساعة لقلبك (البرنامج العام)", "sub": "كوميديا زمان", "badge": "تراث القاهرة", "icon": "🎭", "grad": "linear-gradient(135deg,#9a3412,#78350f)", "archiveIds": ["LaughHour_Radio_Of_Cairo", "Zekrayat_Mar_18_2009"], "img": "https://archive.org/services/img/LaughHour_Radio_Of_Cairo"}, {"id": "ps_omar", "cat": "heritage", "name": "مسلسل وحكايات عمر الفاروق", "sub": "دراما تاريخية", "badge": "تاريخ إسلامي", "icon": "⚔️", "grad": "linear-gradient(135deg,#7c2d12,#1c1917)", "itunesSearch": "مسلسل عمر بودكاست", "img": ""}, {"id": "ps_radio_zaman", "cat": "heritage", "name": "مسلسلات وبرامج راديو زمان", "sub": "دراما إذاعية", "badge": "نوستالجيا مصرية", "icon": "📻", "grad": "linear-gradient(135deg,#065f46,#1e293b)", "archiveIds": ["22._20211115", "11-12-2023_20231230"], "img": "https://archive.org/services/img/22._20211115"}, {"id": "ps_family_drama", "cat": "heritage", "name": "مسلسلات عائلية إذاعية", "sub": "دراما زمان", "badge": "الإذاعة المصرية", "icon": "📺", "grad": "linear-gradient(135deg,#b45309,#451a03)", "archiveIds": ["Zekrayat_Mar_18_2009", "22._20211115"], "img": "https://archive.org/services/img/Zekrayat_Mar_18_2009"}, {"id": "ps_ramadan_mem", "cat": "heritage", "name": "ذكريات رمضانية إذاعية", "sub": "تراث رمضان", "badge": "البرنامج العام", "icon": "🏮", "grad": "linear-gradient(135deg,#713f12,#064e3b)", "archiveIds": ["ZekreyatRamdaneya_Sep_09_2009"], "img": "https://archive.org/services/img/ZekreyatRamdaneya_Sep_09_2009"}, {"id": "ps_juha", "cat": "heritage", "name": "نوادر وحكايات جحا", "sub": "طرائف وحكايات", "badge": "قصص مسلية", "icon": "😄", "grad": "linear-gradient(135deg,#a16207,#1e3a8a)", "itunesSearch": "حكايات جحا", "img": ""}, {"id": "ps_bedtime", "cat": "heritage", "name": "حواديت وقصص قبل النوم", "sub": "قصص هادئة", "badge": "استرخاء", "icon": "🌌", "grad": "linear-gradient(135deg,#312e81,#0f172a)", "itunesSearch": "حواديت قبل النوم", "img": ""}, {"id": "ps_fnjan", "cat": "culture", "name": "بودكاست فنجان (ثمانية)", "sub": "ثقافة وحوار", "badge": "ثمانية", "icon": "☕", "grad": "linear-gradient(135deg,#064e3b,#0f172a)", "rss": "https://feeds.transistor.fm/fnjan", "itunesQuery": "فنجان ثمانية", "img": ""}, {"id": "ps_socrates", "cat": "culture", "name": "بودكاست سقراط (ثمانية)", "sub": "اقتصاد وإدارة", "badge": "ثمانية", "icon": "🏛️", "grad": "linear-gradient(135deg,#1e3a8a,#0f172a)", "rss": "https://feeds.transistor.fm/socrates", "itunesQuery": "سقراط ثمانية", "img": ""}, {"id": "ps_bdoon", "cat": "culture", "name": "بودكاست بدون ورق", "sub": "حوارات ومعرفة", "badge": "حلقات طويلة", "icon": "🎙️", "grad": "linear-gradient(135deg,#334155,#0f172a)", "rss": "https://anchor.fm/s/405875f8/podcast/rss", "itunesQuery": "بدون ورق", "img": ""}, {"id": "ps_fajr", "cat": "culture", "name": "بودكاست الفجر (ثمانية)", "sub": "أخبار يومية", "badge": "ملخص يومي", "icon": "🌅", "grad": "linear-gradient(135deg,#0369a1,#1e293b)", "rss": "https://feeds.transistor.fm/alfajr", "itunesQuery": "الفجر ثمانية", "img": ""}, {"id": "ps_asmar", "cat": "culture", "name": "بودكاست أسمار وتاريخ", "sub": "تاريخ ومعرفة", "badge": "قصص تاريخية", "icon": "📜", "grad": "linear-gradient(135deg,#78350f,#312e81)", "rss": "https://feeds.transistor.fm/asmar", "itunesQuery": "أسمار ثمانية", "img": ""}, {"id": "ps_daheeh", "cat": "culture", "name": "الدحيح وعلوم مبسّطة", "sub": "علوم وثقافة", "badge": "محتوى شيّق", "icon": "🧠", "grad": "linear-gradient(135deg,#0f766e,#1e293b)", "itunesSearch": "الدحيح", "img": ""}, {"id": "ps_aqlia", "cat": "culture", "name": "بودكاست عقلية", "sub": "تطوير الذات", "badge": "فكر ووعي", "icon": "💡", "grad": "linear-gradient(135deg,#1e293b,#475569)", "itunesSearch": "بودكاست عقلية", "img": ""}, {"id": "ps_qadaya", "cat": "culture", "name": "أغرب القضايا والملفات", "sub": "قصص وتحقيقات", "badge": "مشوّق", "icon": "⚖️", "grad": "linear-gradient(135deg,#7f1d1d,#111827)", "itunesSearch": "أغرب القضايا", "img": ""}, {"id": "ps_science_faith", "cat": "books", "name": "العلم والإيمان — د. مصطفى محمود", "sub": "فكر وعلوم", "badge": "حلقات نادرة", "icon": "🔭", "grad": "linear-gradient(135deg,#0f4c5c,#1b263b)", "archiveIds": ["nordarby_20161221", "nordarby_20161222"], "img": "https://archive.org/services/img/nordarby_20161221"}, {"id": "ps_mawraa", "cat": "books", "name": "سلسلة ما وراء الطبيعة", "sub": "د. أحمد خالد توفيق", "badge": "روايات صوتية", "icon": "🕯️", "grad": "linear-gradient(135deg,#3b0764,#111827)", "itunesSearch": "ما وراء الطبيعة احمد خالد توفيق", "img": ""}, {"id": "ps_akt_all", "cat": "books", "name": "الأعمال الكاملة — أحمد خالد توفيق", "sub": "أدب وروايات", "badge": "مكتبة صوتية", "icon": "🖋️", "grad": "linear-gradient(135deg,#1f2937,#4c1d95)", "itunesSearch": "أحمد خالد توفيق كتب صوتية", "img": ""}, {"id": "ps_audiobooks", "cat": "books", "name": "موسوعة الكتب الصوتية", "sub": "كتب مسموعة", "badge": "مكتبة ضخمة", "icon": "📚", "grad": "linear-gradient(135deg,#1e3a8a,#312e81)", "archiveIds": ["soundbooks01", "sawt-other-books"], "img": "https://archive.org/services/img/soundbooks01"}, {"id": "ps_world_lit", "cat": "books", "name": "موسوعة الأدب العالمي", "sub": "روايات عالمية", "badge": "كتب صوتية", "icon": "🌍", "grad": "linear-gradient(135deg,#0f172a,#78350f)", "itunesSearch": "موسوعة الأدب العالمي", "img": ""}, {"id": "ps_kalila", "cat": "books", "name": "كليلة ودمنة (كتاب صوتي كامل)", "sub": "أدب وحكمة", "badge": "MP3 مباشر", "icon": "🦁", "grad": "linear-gradient(135deg,#14532d,#365314)", "archiveIds": ["kalilawadimna_2608_librivox"], "img": "https://archive.org/services/img/kalilawadimna_2608_librivox"}];
+  const POD_CATALOG = [{"id": "ps_shaarawi", "cat": "religious", "name": "تفسير وخواطر الشعراوي", "sub": "الإمام محمد متولي الشعراوي", "badge": "لقاء الإيمان", "icon": "🕌", "grad": "linear-gradient(135deg,#047857,#064e3b)", "img": "https://archive.org/services/img/moharram1965_gmail_0707", "archiveIds": ["moharram1965_gmail_0707", "Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm"]}, {"id": "ps_shaarawi_short", "cat": "religious", "name": "الشيخ الشعراوي — دروس ومختارات", "sub": "خواطر إيمانية قصيرة", "badge": "صوتيات نادرة", "icon": "✨", "grad": "linear-gradient(135deg,#065f46,#0f766e)", "itunesSearch": "تفسير الشعراوي"}, {"id": "ps_kishk", "cat": "religious", "name": "خطب الشيخ عبد الحميد كشك", "sub": "فارس المنابر — مئات الخطب", "badge": "385 محاضرة", "icon": "🎙️", "grad": "linear-gradient(135deg,#9a3412,#7c2d12)", "img": "https://archive.org/services/img/Lectures-voice-abd-hamid-Kishk-mp3_koonoz_blogspot_com_3", "archiveIds": ["Lectures-voice-abd-hamid-Kishk-mp3_koonoz_blogspot_com_3", "Way2sona_20160402_2226"]}, {"id": "ps_waai", "cat": "religious", "name": "بودكاست وعي", "sub": "تزكية النفس والوعي الإسلامي", "badge": "تزكية النفس", "icon": "💡", "grad": "linear-gradient(135deg,#1d4ed8,#1e3a8a)", "rss": "https://anchor.fm/s/132c96c0/podcast/rss", "itunesQuery": "بودكاست وعي"}, {"id": "ps_qasas_quran", "cat": "religious", "name": "قصص القرآن والأنبياء", "sub": "الشيخ نبيل العوضي", "badge": "سلسلة كاملة", "icon": "📖", "grad": "linear-gradient(135deg,#b45309,#78350f)", "img": "https://archive.org/services/img/Nabil_Al_Awadi_Stories_Of_The_Prophets", "archiveIds": ["Nabil_Al_Awadi_Stories_Of_The_Prophets"]}, {"id": "ps_seerah_nabawiya", "cat": "religious", "name": "السيرة النبوية (راغب السرجاني)", "sub": "أحداث السيرة بالتفصيل", "badge": "سلسلة كاملة", "icon": "🌙", "grad": "linear-gradient(135deg,#0f766e,#115e59)", "img": "https://archive.org/services/img/040_20211108", "archiveIds": ["040_20211108", "sera_nabawia_dr_ragheb"]}, {"id": "ps_seerah_alaa", "cat": "religious", "name": "السيرة النبوية — م. علاء حامد", "sub": "شرح ميسّر وممتع للسيرة", "badge": "الأكثر استماعاً", "icon": "🕌", "grad": "linear-gradient(135deg,#0d9488,#134e4a)", "itunesSearch": "السيرة النبوية علاء حامد"}, {"id": "ps_amjad_samir", "cat": "religious", "name": "الشيخ أمجد سمير — بودكاست ودروس", "sub": "تزكية وتربية ومعاني إيمانية", "badge": "دروس مؤثرة", "icon": "🎙️", "grad": "linear-gradient(135deg,#334155,#0f172a)", "itunesSearch": "الشيخ أمجد سمير"}, {"id": "ps_hazem_shouman", "cat": "religious", "name": "قناة الشيخ حازم شومان", "sub": "رقائق ومواعظ للشباب", "badge": "محاضرات", "icon": "🔥", "grad": "linear-gradient(135deg,#991b1b,#450a0a)", "itunesSearch": "حازم شومان"}, {"id": "ps_alaa_hamed_ch", "cat": "religious", "name": "قناة الشيخ علاء حامد", "sub": "فقه وتفسير وبناء المسلم", "badge": "دروس علمية", "icon": "📘", "grad": "linear-gradient(135deg,#1e40af,#172554)", "itunesSearch": "علاء حامد"}, {"id": "ps_rare_tilawat", "cat": "religious", "name": "تلاوات نادرة وخاشعة", "sub": "مختارات من عمالقة القراء", "badge": "تشغيل فوري", "icon": "🎧", "grad": "linear-gradient(135deg,#047857,#022c22)", "curatedId": "pod-seerah-direct"}, {"id": "ps_qiraat_khashia", "cat": "religious", "name": "قراءات خاشعة للقلوب", "sub": "تلاوات هادئة للسكينة", "badge": "تلاوات مختارة", "icon": "🌿", "grad": "linear-gradient(135deg,#15803d,#14532d)", "itunesSearch": "تلاوات خاشعة"}, {"id": "ps_afasy_pod", "cat": "religious", "name": "الشيخ مشاري راشد العفاسي", "sub": "المصحف المرتل وتلاوات مختارة", "badge": "mp3quran", "icon": "🎙️", "grad": "linear-gradient(135deg,#0369a1,#0c4a6e)", "itunesSearch": "Mishary Rashid Alafasy"}, {"id": "ps_dosari_pod", "cat": "religious", "name": "الشيخ ياسر الدوسري", "sub": "تلاوات الحرم المكي الشريف", "badge": "الحرم المكي", "icon": "🕋", "grad": "linear-gradient(135deg,#0f766e,#042f2e)", "itunesSearch": "ياسر الدوسري"}, {"id": "ps_islam_sobhi", "cat": "religious", "name": "المصحف — إسلام صبحي", "sub": "تلاوات عذبة ومريحة", "badge": "تلاوات شابة", "icon": "🌙", "grad": "linear-gradient(135deg,#4338ca,#1e1b4b)", "itunesSearch": "إسلام صبحي"}, {"id": "ps_abdulrahman_mossad", "cat": "religious", "name": "الشيخ عبد الرحمن مسعد", "sub": "تلاوات هادئة وخاشعة", "badge": "سكينة", "icon": "✨", "grad": "linear-gradient(135deg,#0e7490,#164e63)", "itunesSearch": "Abdul Rahman Mossad"}, {"id": "ps_abdulbasit_pod", "cat": "religious", "name": "الشيخ عبد الباسط عبد الصمد", "sub": "صوت مكة — مجوّد ومرتل", "badge": "دولة التلاوة", "icon": "👑", "grad": "linear-gradient(135deg,#92400e,#451a03)", "itunesSearch": "Abdul Basit Abdus Samad"}, {"id": "ps_minshawi_pod", "cat": "religious", "name": "الشيخ محمد صديق المنشاوي", "sub": "المصحف المرتل والمجود", "badge": "دولة التلاوة", "icon": "👑", "grad": "linear-gradient(135deg,#065f46,#022c22)", "itunesSearch": "محمد صديق المنشاوي"}, {"id": "ps_husary_pod", "cat": "religious", "name": "المصحف المرتل — محمود خليل الحصري", "sub": "شيخ عموم المقارئ المصرية", "badge": "دولة التلاوة", "icon": "📖", "grad": "linear-gradient(135deg,#166534,#052e16)", "itunesSearch": "محمود خليل الحصري"}, {"id": "ps_refaat_pod", "cat": "religious", "name": "تلاوات الشيخ محمد رفعت النادرة", "sub": "قيثارة السماء — تسجيلات نادرة", "badge": "تراث نادر", "icon": "📻", "grad": "linear-gradient(135deg,#78350f,#451a03)", "itunesSearch": "الشيخ محمد رفعت"}, {"id": "ps_mustafa_ismail_pod", "cat": "religious", "name": "قرآن كريم — الشيخ مصطفى إسماعيل", "sub": "تلاوات المحافل النادرة", "badge": "دولة التلاوة", "icon": "🕌", "grad": "linear-gradient(135deg,#854d0e,#422006)", "itunesSearch": "الشيخ مصطفى إسماعيل"}, {"id": "ps_ajmi_pod", "cat": "religious", "name": "الشيخ أحمد بن علي العجمي", "sub": "تلاوات خاشعة كاملة", "badge": "المصحف الكامل", "icon": "🎧", "grad": "linear-gradient(135deg,#1e3a8a,#172554)", "itunesSearch": "أحمد العجمي قرآن"}, {"id": "ps_ghamdi_pod", "cat": "religious", "name": "الشيخ سعد الغامدي", "sub": "تلاوات متميزة وهادئة", "badge": "المصحف الكامل", "icon": "📖", "grad": "linear-gradient(135deg,#0f766e,#134e4a)", "itunesSearch": "سعد الغامدي قرآن"}, {"id": "ps_muaiqly_pod", "cat": "religious", "name": "الشيخ ماهر المعيقلي", "sub": "إمام المسجد الحرام", "badge": "الحرم المكي", "icon": "🕋", "grad": "linear-gradient(135deg,#047857,#064e3b)", "itunesSearch": "ماهر المعيقلي قرآن"}, {"id": "ps_quran_radios_pod", "cat": "religious", "name": "إذاعات القرآن الكريم المتنوعة", "sub": "برامج وتلاوات إذاعية مختارة", "badge": "إذاعة القرآن", "icon": "📻", "grad": "linear-gradient(135deg,#14532d,#052e16)", "itunesSearch": "إذاعة القرآن الكريم"}, {"id": "ps_alf_leila", "cat": "heritage", "name": "ألف ليلة وليلة (الإذاعة المصرية)", "sub": "زوزو نبيل — الحلقات الكاملة", "badge": "تراث القاهرة", "icon": "🪔", "grad": "linear-gradient(135deg,#b45309,#451a03)", "img": "https://archive.org/services/img/samir_cat0304_yahoo_20160307_1554", "archiveIds": ["samir_cat0304_yahoo_20160307_1554", "10-2022_20220429_1327"]}, {"id": "ps_saa_lealbak", "cat": "heritage", "name": "ساعة لقلبك (البرنامج العام)", "sub": "كوميديا الإذاعة المصرية الكلاسيكية", "badge": "الزمن الجميل", "icon": "🎭", "grad": "linear-gradient(135deg,#ca8a04,#713f12)", "img": "https://archive.org/services/img/LaughHour_Radio_Of_Cairo", "archiveIds": ["LaughHour_Radio_Of_Cairo"]}, {"id": "ps_radio_masr_gems", "cat": "heritage", "name": "روائع الراديو المصري", "sub": "كنوز وبرامج الإذاعة القديمة", "badge": "تراث مصر", "icon": "📻", "grad": "linear-gradient(135deg,#7c2d12,#431407)", "itunesSearch": "الراديو المصري"}, {"id": "ps_omar", "cat": "heritage", "name": "مسلسل وحكايات عمر الفاروق", "sub": "ملحمة تاريخية إذاعية", "badge": "تاريخ إسلامي", "icon": "⚔️", "grad": "linear-gradient(135deg,#92400e,#451a03)", "itunesSearch": "مسلسل عمر"}, {"id": "ps_radio_zaman", "cat": "heritage", "name": "مسلسلات وبرامج راديو زمان", "sub": "دراما إذاعية مصرية نادرة", "badge": "نوستالجيا", "icon": "📼", "grad": "linear-gradient(135deg,#475569,#1e293b)", "img": "https://archive.org/services/img/22._20211115", "archiveIds": ["22._20211115"]}, {"id": "ps_family_drama", "cat": "heritage", "name": "مسلسلات عائلية إذاعية", "sub": "سمر وحكايات الأسرة المصرية", "badge": "الإذاعة المصرية", "icon": "🏡", "grad": "linear-gradient(135deg,#0f766e,#115e59)", "img": "https://archive.org/services/img/Zekrayat_Mar_18_2009", "archiveIds": ["Zekrayat_Mar_18_2009"]}, {"id": "ps_old_series", "cat": "heritage", "name": "مسلسلات إذاعية مصرية نادرة", "sub": "سميحة أيوب وعمالقة الميكروفون", "badge": "مسلسلات كاملة", "icon": "🎬", "grad": "linear-gradient(135deg,#3f3f46,#18181b)", "itunesSearch": "مسلسلات إذاعية مصرية"}, {"id": "ps_ramadan_mem", "cat": "heritage", "name": "ذكريات رمضانية إذاعية", "sub": "فوازير وبرامج رمضان زمان", "badge": "رمضان زمان", "icon": "🏮", "grad": "linear-gradient(135deg,#9a3412,#7c2d12)", "img": "https://archive.org/services/img/ZekreyatRamdaneya_Sep_09_2009", "archiveIds": ["ZekreyatRamdaneya_Sep_09_2009"]}, {"id": "ps_juha", "cat": "heritage", "name": "نوادر وحكايات جحا", "sub": "قصص طريفة ومسلية للجميع", "badge": "قصص مسلية", "icon": "😄", "grad": "linear-gradient(135deg,#d97706,#92400e)", "itunesSearch": "جحا"}, {"id": "ps_bedtime", "cat": "heritage", "name": "حواديت وقصص قبل النوم", "sub": "حكايات هادئة قبل النوم", "badge": "استرخاء", "icon": "🌌", "grad": "linear-gradient(135deg,#312e81,#1e1b4b)", "itunesSearch": "حواديت قبل النوم"}, {"id": "ps_ablah_fadela", "cat": "heritage", "name": "غنوة وحدوتة — أبلة فضيلة", "sub": "ذكريات الطفولة بالإذاعة المصرية", "badge": "تراث الطفولة", "icon": "🌟", "grad": "linear-gradient(135deg,#be185d,#831843)", "itunesSearch": "أبلة فضيلة"}, {"id": "ps_fnjan", "cat": "culture", "name": "بودكاست فنجان (ثمانية)", "sub": "عبد الرحمن أبومالح — حوارات معمّقة", "badge": "ثمانية", "icon": "☕", "grad": "linear-gradient(135deg,#1e293b,#0f172a)", "rss": "https://feeds.transistor.fm/fnjan", "itunesQuery": "فنجان ثمانية"}, {"id": "ps_socrates", "cat": "culture", "name": "بودكاست سقراط (ثمانية)", "sub": "عمر الجريسي — قيادة وأعمال", "badge": "ثمانية", "icon": "🏛️", "grad": "linear-gradient(135deg,#0f766e,#134e4a)", "rss": "https://feeds.transistor.fm/socrates", "itunesQuery": "سقراط ثمانية"}, {"id": "ps_bdoon", "cat": "culture", "name": "بودكاست بدون ورق", "sub": "حوارات معرفية وتاريخية طويلة", "badge": "حوارات طويلة", "icon": "🎙️", "grad": "linear-gradient(135deg,#1d4ed8,#1e3a8a)", "rss": "https://anchor.fm/s/405875f8/podcast/rss", "itunesQuery": "بدون ورق"}, {"id": "ps_fajr", "cat": "culture", "name": "بودكاست الفجر (ثمانية)", "sub": "ملخص الأخبار اليومي في دقائق", "badge": "ملخص يومي", "icon": "🌅", "grad": "linear-gradient(135deg,#0369a1,#0c4a6e)", "rss": "https://feeds.transistor.fm/alfajr", "itunesQuery": "الفجر ثمانية"}, {"id": "ps_asmar", "cat": "culture", "name": "بودكاست أسمار وتاريخ", "sub": "قصص عربية وتاريخية ممتعة", "badge": "قصص تاريخية", "icon": "📜", "grad": "linear-gradient(135deg,#78350f,#451a03)", "rss": "https://feeds.transistor.fm/asmar", "itunesQuery": "أسمار ثمانية"}, {"id": "ps_daheeh", "cat": "culture", "name": "الدحيح وعلوم مبسّطة", "sub": "تبسيط العلوم والتاريخ بأسلوب شيّق", "badge": "محتوى شيّق", "icon": "🧪", "grad": "linear-gradient(135deg,#3f6212,#1a2e05)", "itunesSearch": "الدحيح"}, {"id": "ps_aqlia", "cat": "culture", "name": "بودكاست عقلية", "sub": "تطوير الذات والفكر والوعي", "badge": "فكر ووعي", "icon": "🧠", "grad": "linear-gradient(135deg,#334155,#0f172a)", "itunesSearch": "بودكاست عقلية"}, {"id": "ps_qadaya", "cat": "culture", "name": "أغرب القضايا والملفات", "sub": "قصص غموض وتحقيقات مشوّقة", "badge": "غموض وتشويق", "icon": "⚖️", "grad": "linear-gradient(135deg,#4c1d95,#2e1065)", "itunesSearch": "أغرب القضايا"}, {"id": "ps_ibrahim_elfiky", "cat": "culture", "name": "الطريق إلى النجاح — د. إبراهيم الفقي", "sub": "تنمية بشرية وإدارة الذات", "badge": "تطوير الذات", "icon": "🚀", "grad": "linear-gradient(135deg,#0284c7,#0369a1)", "itunesSearch": "إبراهيم الفقي"}, {"id": "ps_science_faith", "cat": "books", "name": "العلم والإيمان — د. مصطفى محمود", "sub": "الحلقات والتأملات الكاملة", "badge": "حلقات نادرة", "icon": "🔭", "grad": "linear-gradient(135deg,#1e3a8a,#0f172a)", "img": "https://archive.org/services/img/nordarby_20161221", "archiveIds": ["nordarby_20161221", "nordarby_20161222"]}, {"id": "ps_mustafa_books", "cat": "books", "name": "الأعمال الكاملة — د. مصطفى محمود", "sub": "كتبه الصوتية والفلسفية", "badge": "كتب صوتية", "icon": "📕", "grad": "linear-gradient(135deg,#312e81,#1e1b4b)", "itunesSearch": "مصطفى محمود كتب صوتية"}, {"id": "ps_mawraa", "cat": "books", "name": "سلسلة ما وراء الطبيعة", "sub": "رفعت إسماعيل — أحمد خالد توفيق", "badge": "روايات صوتية", "icon": "🕯️", "grad": "linear-gradient(135deg,#3f3f46,#18181b)", "itunesSearch": "ما وراء الطبيعة"}, {"id": "ps_akt_all", "cat": "books", "name": "الأعمال الكاملة — أحمد خالد توفيق", "sub": "روايات ومقالات العرّاب صوتياً", "badge": "مكتبة العرّاب", "icon": "📚", "grad": "linear-gradient(135deg,#1f2937,#030712)", "itunesSearch": "أحمد خالد توفيق"}, {"id": "ps_audiobooks", "cat": "books", "name": "موسوعة الكتب الصوتية", "sub": "عشرات الكتب والروايات العربية", "badge": "مكتبة ضخمة", "icon": "🎧", "grad": "linear-gradient(135deg,#065f46,#064e3b)", "img": "https://archive.org/services/img/soundbooks01", "archiveIds": ["soundbooks01", "sawt-other-books"]}];
 
   // --------------------------------------------------------------------------
   // 1. SIDEBAR ACCORDIONS USER REORDERING + COLLAPSIBLE SETTINGS/ACTIONS
@@ -15362,32 +15402,72 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     }));
   }
 
+  async function fetchRssParallelFast(rssUrl, pod) {
+    const cacheKey = 'younis_rss_ep_v113_' + pod.id;
+    try {
+      const c = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (c && Array.isArray(c.eps) && c.eps.length && Date.now() - c.ts < 30 * 60 * 1000) return c.eps;
+    } catch {}
+
+    const parseXml = (txt) => {
+      if (!txt || !txt.includes('<item')) return [];
+      const doc = new DOMParser().parseFromString(txt, 'text/xml');
+      return Array.from(doc.querySelectorAll('item')).slice(0, 30).map((it, idx) => {
+        const enc = it.querySelector('enclosure');
+        let u = enc ? (enc.getAttribute('url') || '') : '';
+        if (!u) {
+          const mc = it.getElementsByTagName('media:content')[0];
+          if (mc) u = mc.getAttribute('url') || '';
+        }
+        return {
+          id: `${pod.id}_rss_${idx}`,
+          title: (it.querySelector('title')?.textContent || 'حلقة صوتية').trim(),
+          sizeMb: (it.querySelector('pubDate')?.textContent || '').slice(0, 16),
+          url: u
+        };
+      }).filter(x => x.url);
+    };
+
+    const tryDirect = async () => {
+      const r = await fetch(rssUrl); if (!r.ok) throw 0;
+      const eps = parseXml(await r.text()); if (!eps.length) throw 0; return eps;
+    };
+    const tryR2j = async () => {
+      const r = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`);
+      if (!r.ok) throw 0;
+      const j = await r.json();
+      if (j.status !== 'ok' || !Array.isArray(j.items)) throw 0;
+      const eps = j.items.filter(it => it.enclosure && it.enclosure.link).slice(0, 30).map((it, idx) => ({
+        id: `${pod.id}_r2j_${idx}`,
+        title: (it.title || 'حلقة').trim(),
+        sizeMb: (it.pubDate || '').slice(0, 10),
+        url: it.enclosure.link
+      }));
+      if (!eps.length) throw 0; return eps;
+    };
+    const tryAllOrigins = async () => {
+      const r = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(rssUrl)}`);
+      if (!r.ok) throw 0;
+      const j = await r.json();
+      const eps = parseXml(j.contents || ''); if (!eps.length) throw 0; return eps;
+    };
+    const tryCors = async () => {
+      const r = await fetch(`https://corsproxy.io/?${encodeURIComponent(rssUrl)}`);
+      if (!r.ok) throw 0;
+      const eps = parseXml(await r.text()); if (!eps.length) throw 0; return eps;
+    };
+
+    let eps = [];
+    try {
+      eps = await Promise.any([tryR2j(), tryAllOrigins(), tryCors(), tryDirect()]);
+    } catch {}
+    if (eps.length) {
+      try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), eps })); } catch {}
+    }
+    return eps;
+  }
+
   async function openPodcastCard(item) {
-    // Case 1: Direct RSS or Curated Catalog -> load inside standard episode list below!
-    if (item.rss || item.curatedId) {
-      v111ActiveItemId = null;
-      const target = item.curatedId
-        ? (typeof CURATED_PODCASTS !== 'undefined' ? CURATED_PODCASTS.find(c => c.id === item.curatedId) : null)
-        : { id: item.id, name: item.name, rss: item.rss, itunesQuery: item.itunesQuery || item.name, category: item.sub };
-      if (target && window.v111PlayRssPodcastObj) {
-        window.v111PlayRssPodcastObj(target);
-        const sc = document.getElementById('stationsContainer');
-        if (sc) sc.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-      return;
-    }
-    // Case 2: Live iTunes Podcast Search -> trigger search immediately!
-    if (item.itunesSearch) {
-      const inp = document.getElementById('customRssInput');
-      const btn = document.getElementById('searchItunesPodBtn');
-      if (inp && btn) {
-        inp.value = item.itunesSearch;
-        btn.click();
-        if (typeof showToast === 'function') showToast(`🔍 جاري جلب حلقات "${item.name}"...`);
-      }
-      return;
-    }
-    // Case 3: Verified Internet Archive Collection -> open MP3 episodes drawer right inside!
     v111ActiveItemId = item.id;
     v111PodEpSearch = '';
     v111PodEpLimit = 24;
@@ -15395,18 +15475,49 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
     const box = document.getElementById('v111PodArchiveBox');
     if (!box) return;
-    if (v111ArchivePodCache[item.id]) {
+    if (v111ArchivePodCache[item.id] && v111ArchivePodCache[item.id].length) {
       renderArchivePodEps(item, v111ArchivePodCache[item.id]);
       return;
     }
     box.innerHTML = `<div style="text-align:center;padding:18px;color:var(--text-secondary);">⏳ جاري جلب حلقات <strong>${item.name}</strong>...</div>`;
+
     let eps = [];
-    for (const aid of (item.archiveIds || [])) {
+    // Case 1: Direct Curated Catalog
+    if (item.curatedId && typeof CURATED_PODCASTS !== 'undefined') {
+      const c = CURATED_PODCASTS.find(x => x.id === item.curatedId);
+      if (c && Array.isArray(c.episodes)) {
+        eps = c.episodes.map(e => ({ id: e.id, title: e.title, sizeMb: e.pubDate || 'تشغيل فوري', url: e.audioUrl }));
+      }
+    }
+    // Case 2: Direct RSS Feed (Parallel Fast!)
+    else if (item.rss) {
+      eps = await fetchRssParallelFast(item.rss, item);
+    }
+    // Case 3: Auto-Resolve iTunes Search -> Fetch Top Matching Podcast RSS Immediately In-Place!
+    else if (item.itunesSearch) {
       try {
-        const got = await fetchPodArchive(aid);
-        if (got.length > 0) { eps = got; break; }
+        const ir = await fetch(`https://itunes.apple.com/search?media=podcast&entity=podcast&limit=5&term=${encodeURIComponent(item.itunesSearch)}`);
+        if (ir.ok) {
+          const ij = await ir.json();
+          const hits = (ij.results || []).filter(h => h.feedUrl);
+          for (const hit of hits.slice(0, 3)) {
+            if (hit.artworkUrl600 && !item.img) item.img = hit.artworkUrl600;
+            const got = await fetchRssParallelFast(hit.feedUrl, item);
+            if (got.length) { eps = got; break; }
+          }
+        }
       } catch {}
     }
+    // Case 4: Internet Archive Collection
+    else if (Array.isArray(item.archiveIds)) {
+      for (const aid of item.archiveIds) {
+        try {
+          const got = await fetchPodArchive(aid);
+          if (got.length > 0) { eps = got; break; }
+        } catch {}
+      }
+    }
+
     v111ArchivePodCache[item.id] = eps;
     renderArchivePodEps(item, eps);
   }
@@ -15415,7 +15526,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const box = document.getElementById('v111PodArchiveBox');
     if (!box) return;
     if (!allEps.length) {
-      box.innerHTML = `<div style="text-align:center;padding:14px;color:var(--text-secondary);">تعذّر تحميل حلقات هذه الباقة حالياً — أعد المحاولة بعد قليل.</div>`;
+      box.innerHTML = `<div style="text-align:center;padding:16px;color:var(--text-secondary);">تعذّر جلب حلقات «${item.name}» حالياً — تأكد من الاتصال أو جرّب البحث بالاسم فوق.</div>`;
       return;
     }
     const q = v111PodEpSearch.trim().toLowerCase();
@@ -15424,14 +15535,14 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
     box.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-        <span style="font-size:12.5px;color:var(--gold,#fbbf24);font-weight:800;">🎧 ${filtered.length} حلقة MP3 مباشرة</span>
+        <span style="font-size:12.5px;color:var(--gold,#fbbf24);font-weight:800;">🎧 ${filtered.length} حلقة متاحة (مع تقديم وترجيع وحفظ التوقف)</span>
         <input type="search" id="v111PodEpSearchIn" class="v10-search-input" style="max-width:250px;margin:0;" placeholder="ابحث باسم الحلقة..." value="${v111PodEpSearch.replace(/"/g, '&quot;')}" />
       </div>
       <div class="v10-stories-grid">
         ${shown.map((ep, i) => `
           <div class="v10-story-item">
             <div class="v10-story-t">${i + 1}. ${ep.title}</div>
-            <div class="v10-story-s" style="margin-bottom:8px;">${[ep.sizeMb, 'MP3 مباشر'].filter(Boolean).join(' • ')}</div>
+            <div class="v10-story-s" style="margin-bottom:8px;">${[ep.sizeMb, 'MP3'].filter(Boolean).join(' • ')}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="btn btn-sm btn-primary" data-p111-play="${i}">▶ تشغيل</button>
               <button type="button" class="btn btn-sm" data-p111-q="${i}">+ طابور</button>
@@ -15457,13 +15568,33 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     box.querySelectorAll('[data-p111-play]').forEach(b => {
       b.onclick = () => {
         const ep = shown[parseInt(b.getAttribute('data-p111-play'), 10)];
-        if (ep) playStation({ id: ep.id, name: `${ep.title} — ${item.name}`, url: ep.url, group: 'البودكاست والتراث', isRecorded: true });
+        if (!ep) return;
+        // Play with FULL podcast seekbar, ±15s, playback speed & auto-resume!
+        const savedSec = (state.surahPositions && state.surahPositions[ep.id]) || 0;
+        state.userPausedManually = false;
+        state.currentStation = { id: ep.id, name: `${ep.title} — ${item.name}`, group: 'البودكاست والتراث', url: ep.url, isRecorded: true };
+        state.currentSurah = {
+          station: { id: ep.id, name: item.name, surahs: { list: [1], server: '' } },
+          surahNum: 1,
+          isPodcast: true
+        };
+        surahProgressStrip.classList.add('visible');
+        surahCurrentTimeEl.textContent = formatTimeMMSS(savedSec);
+        surahDurationEl.textContent = '00:00';
+        playerName.textContent = `${ep.title} — ${item.name}`;
+        document.getElementById('playerArt').textContent = '🎧';
+        setPlayerStatus('loading', savedSec > 5 ? `استكمال من ${formatTimeMMSS(savedSec)}...` : 'جاري تشغيل الحلقة...', false);
+        playPauseBtn.textContent = '⏸';
+        updateMediaSession(ep.title, item.name);
+        if (window.v8ShowMiniPlayer) window.v8ShowMiniPlayer(true);
+        playStreamUrl(ep.url, savedSec);
+        syncPlayingCardUI();
       };
     });
     box.querySelectorAll('[data-p111-q]').forEach(b => {
       b.onclick = () => {
         const ep = shown[parseInt(b.getAttribute('data-p111-q'), 10)];
-        if (ep && window.v10AddToQueue) window.v10AddToQueue({ id: ep.id, name: `${ep.title} — ${item.name}`, url: ep.url, group: 'البودكاست والتراث', isRecorded: true });
+        if (ep && window.v4AddToQueue) window.v4AddToQueue({ id: ep.id, name: `${ep.title} — ${item.name}`, url: ep.url, group: 'البودكاست والتراث', isRecorded: true });
       };
     });
   }
@@ -16707,4 +16838,666 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureFsPullHandle);
   else ensureFsPullHandle();
+})();
+
+
+/* ===== MODULE: v11.3-pro-polish-logos-watermark-podcasts-mushaf.js ===== */
+(function initV113ProSuite() {
+
+  // --------------------------------------------------------------------------
+  // 1. REDESIGNED SHARE CARD ENGINE (WATERMARK LOGO & NAME + HUGE AUTO-FIT TEXT)
+  // --------------------------------------------------------------------------
+  const V113_PALS = {
+    theme: null,
+    nabawi: { bg1: '#04231c', bg2: '#093f32', gold: '#e8c45a', accent: '#34d399', text: '#ffffff', quote: '#fef08a', muted: '#a7f3d0', isLight: false },
+    royal:  { bg1: '#090b10', bg2: '#151b26', gold: '#f0b90b', accent: '#fde047', text: '#ffffff', quote: '#fef9c3', muted: '#cbd5e1', isLight: false },
+    marble: { bg1: '#faf6ee', bg2: '#efe5d3', gold: '#9a5b08', accent: '#047857', text: '#0f172a', quote: '#7c2d12', muted: '#475569', isLight: true },
+    navy:   { bg1: '#0a1428', bg2: '#162447', gold: '#f6c860', accent: '#38bdf8', text: '#ffffff', quote: '#fef08a', muted: '#bae6fd', isLight: false }
+  };
+
+  let v113ShareSt = { payload: null, mode: 'card', ratio: '1:1', pal: 'theme', showWatermark: true, fontDelta: 0 };
+  let v113LogoImg = null;
+  function loadLogoOnce(cb) {
+    if (v113LogoImg && v113LogoImg.complete && v113LogoImg.naturalWidth > 0) { cb(v113LogoImg); return; }
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => { v113LogoImg = im; cb(im); };
+    im.onerror = () => cb(null);
+    im.src = './icons/logo-branded.png';
+  }
+
+  function pickPal(k) {
+    if (k !== 'theme' && V113_PALS[k]) return V113_PALS[k];
+    const cs = getComputedStyle(document.documentElement);
+    const tid = document.documentElement.getAttribute('data-theme') || 'nabawi';
+    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade'].includes(tid);
+    const g = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
+    return isLight
+      ? { bg1: g('--bg-sidebar', '#faf6ee'), bg2: g('--bg-card', '#efe5d3'), gold: '#9a5b08', accent: g('--accent', '#047857'), text: '#0f172a', quote: '#7c2d12', muted: '#475569', isLight: true }
+      : { bg1: g('--bg-sidebar', '#041c1a'), bg2: g('--bg-card', '#0a2f2b'), gold: '#e8c45a', accent: '#34d399', text: '#ffffff', quote: '#fef08a', muted: '#cbd5e1', isLight: false };
+  }
+
+  function parseShareContent(p) {
+    let hdr = String(p.header || 'يونس راديو').replace(/[📜💎📖✨🕌🎙️📻]/g, '').replace(/حديث\s*#\s*(\d+)/g, 'حديث رقم $1').replace(/\s+/g, ' ').trim();
+    let grade = String(p.grade || '').trim();
+    const pm = hdr.match(/\(([^)]+)\)\s*$/);
+    if (pm) {
+      const inner = pm[1].trim();
+      const base = hdr.replace(/\([^)]+\)\s*$/, '').trim();
+      if (base.includes(inner)) hdr = base;
+      else if (!grade && /صحيح|حسن|متفق|البخاري|مسلم|الترمذي/.test(inner)) { grade = inner; hdr = base; }
+    }
+    let body = String(p.body || '').replace(/^[«"\s]+|[»"\s]+$/g, '').trim();
+    const grx = /[\s،.]*\({1,2}\s*((?:متفق\s+عليه|رواه\s+[^()]+|أخرجه\s+[^()]+|صحيح\s+[^()]*))\s*\){1,2}\s*[.»"]*\s*$/;
+    const gm = body.match(grx);
+    if (gm) { if (!grade) grade = gm[1].trim(); body = body.replace(grx, '').replace(/[.،\s]+$/, '').trim(); }
+    let foot = String(p.footer || '').replace(/(?:📻\s*)?(?:تطبيق\s*)?يونس\s*راديو/g, '').replace(/^\s*[•\-—|]+\s*|\s*[•\-—|]+\s*$/g, '').trim();
+    if (/^الراوي\s*:\s*(?:رياض|صحيح|سنن|مسند|الأربعون|كتاب)/.test(foot)) foot = foot.replace(/^الراوي\s*:/, 'المصدر:');
+    return { hdr, body, grade, foot };
+  }
+
+  function drawV113WatermarkCard(payload, logoImg) {
+    const isStory = v113ShareSt.ratio === '9:16';
+    const W = 1080, H = isStory ? 1920 : 1080;
+    const pal = pickPal(v113ShareSt.pal);
+    const info = parseShareContent(payload || {});
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    // 1. Rich Gradient Backdrop
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, pal.bg1);
+    bg.addColorStop(0.5, pal.bg2);
+    bg.addColorStop(1, pal.bg1);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle Islamic octagonal geometric lines in background
+    ctx.save();
+    ctx.strokeStyle = pal.gold;
+    ctx.globalAlpha = pal.isLight ? 0.06 : 0.055;
+    ctx.lineWidth = 2;
+    const cx = W / 2, cy = H / 2;
+    for (let r of [280, 410, 540]) {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Centered Watermark (Younis Radio Lantern Logo + Name in Background — Removed from Footer!)
+    if (v113ShareSt.showWatermark) {
+      ctx.save();
+      ctx.globalAlpha = pal.isLight ? 0.095 : 0.115;
+      if (logoImg) {
+        const wmSize = isStory ? 620 : 500;
+        ctx.drawImage(logoImg, cx - wmSize / 2, cy - wmSize / 2 - (isStory ? 40 : 20), wmSize, wmSize);
+      }
+      ctx.direction = 'rtl';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pal.gold;
+      ctx.font = `900 ${isStory ? 96 : 82}px Cairo, Amiri, serif`;
+      ctx.fillText('يونس راديو', cx, cy + (isStory ? 340 : 275));
+      ctx.restore();
+    }
+
+    // 3. Sleek Outer Frame + Corner Accents
+    const pad = 48;
+    ctx.strokeStyle = pal.gold;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
+    ctx.globalAlpha = 1;
+
+    // 4. Prominent Header Badge at Top
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'center';
+    const topY = isStory ? 210 : 145;
+    ctx.font = '800 38px Cairo, Tahoma, sans-serif';
+    const hdrText = info.hdr || 'يونس راديو';
+    const hw = Math.min(W - 180, ctx.measureText(hdrText).width + 72);
+    ctx.save();
+    ctx.fillStyle = pal.isLight ? 'rgba(154,91,8,0.11)' : 'rgba(232,196,90,0.13)';
+    ctx.strokeStyle = pal.gold;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(cx - hw / 2, topY - 46, hw, 68, 34);
+    else ctx.rect(cx - hw / 2, topY - 46, hw, 68);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = pal.gold;
+    ctx.fillText(hdrText, cx, topY);
+    ctx.restore();
+
+    // 5. Auto-Fit Large Bold Typography Inside Subtle Frosted Central Card (ZERO Dead Space!)
+    const maxW = W - 190;
+    const availTop = topY + 70;
+    const availBot = H - (info.foot ? (isStory ? 230 : 165) : (isStory ? 150 : 110));
+    const availH = availBot - availTop - (info.grade ? 85 : 0);
+
+    const wrapLines = (fs) => {
+      ctx.font = `700 ${fs}px Amiri, "Traditional Arabic", serif`;
+      const words = (`«${info.body}»`).split(/\s+/);
+      const out = []; let cur = '';
+      for (const w of words) {
+        const test = cur ? cur + ' ' + w : w;
+        if (ctx.measureText(test).width > maxW && cur) { out.push(cur); cur = w; }
+        else cur = test;
+      }
+      if (cur) out.push(cur);
+      return out;
+    };
+
+    // Start huge (84px for short quotes!) and step down until lines fit comfortably!
+    let fs = (info.body.length < 75 ? (isStory ? 84 : 76) : (info.body.length < 160 ? (isStory ? 68 : 60) : (isStory ? 54 : 46))) + v113ShareSt.fontDelta * 5;
+    fs = Math.max(30, Math.min(96, fs));
+    let lines = wrapLines(fs);
+    while (lines.length * (fs * 1.72) > availH && fs > 30) {
+      fs -= 3;
+      lines = wrapLines(fs);
+    }
+
+    const lineH = Math.round(fs * 1.72);
+    const totalTextH = lines.length * lineH;
+    const boxPadY = 54;
+    const boxH = Math.min(availH + 20, totalTextH + boxPadY * 2 + (info.grade ? 72 : 0));
+    const boxY = (availTop + availBot) / 2 - boxH / 2;
+
+    // Subtle frosted container behind text for crisp readability over watermark
+    ctx.save();
+    ctx.fillStyle = pal.isLight ? 'rgba(255,255,255,0.52)' : 'rgba(5, 16, 22, 0.42)';
+    ctx.strokeStyle = pal.isLight ? 'rgba(154,91,8,0.22)' : 'rgba(232,196,90,0.24)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(74, boxY, W - 148, boxH, 28);
+    else ctx.rect(74, boxY, W - 148, boxH);
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    // Decorative Quote Marks
+    ctx.save();
+    ctx.fillStyle = pal.gold;
+    ctx.globalAlpha = 0.25;
+    ctx.font = '900 110px Amiri, serif';
+    ctx.fillText('“', W - 125, boxY + 95);
+    ctx.fillText('”', 125, boxY + boxH - 20);
+    ctx.restore();
+
+    // Draw Lines with subtle shadow for punchy clarity
+    ctx.save();
+    ctx.font = `700 ${fs}px Amiri, "Traditional Arabic", serif`;
+    if (!pal.isLight) {
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = 10;
+    }
+    const startY = boxY + boxPadY + fs * 0.85;
+    const qIdx = info.body.indexOf('"');
+    const hasQ = qIdx > 8;
+    const preQ = hasQ ? info.body.slice(0, qIdx) : '';
+    let seen = 0;
+    lines.forEach((ln, idx) => {
+      ctx.fillStyle = (hasQ && seen + ln.length > preQ.length + 2) ? pal.quote : pal.text;
+      ctx.fillText(ln, cx, startY + idx * lineH);
+      seen += ln.length + 1;
+    });
+    ctx.restore();
+
+    // Grading Badge Pill
+    if (info.grade) {
+      const by = startY + lines.length * lineH + 14;
+      ctx.font = '800 28px Cairo, Tahoma, sans-serif';
+      const gw = Math.min(W - 220, ctx.measureText(info.grade).width + 58);
+      ctx.save();
+      ctx.fillStyle = pal.isLight ? 'rgba(154,91,8,0.14)' : 'rgba(232,196,90,0.16)';
+      ctx.strokeStyle = pal.gold;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(cx - gw / 2, by - 36, gw, 52, 26);
+      else ctx.rect(cx - gw / 2, by - 36, gw, 52);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = pal.gold;
+      ctx.fillText(info.grade, cx, by);
+      ctx.restore();
+    }
+
+    // 6. Clean Source / Narrator Footer ONLY (NO bottom logo/app name!)
+    if (info.foot) {
+      ctx.fillStyle = pal.muted;
+      ctx.font = '800 32px Cairo, Tahoma, sans-serif';
+      ctx.fillText(info.foot, cx, H - (isStory ? 128 : 94));
+    }
+    return canvas;
+  }
+
+  function refreshV113SharePreview() {
+    if (!v113ShareSt.payload) return;
+    const isCard = v113ShareSt.mode === 'card';
+    const stage = document.getElementById('v112ShareCardStage');
+    const txtBox = document.getElementById('sharePreviewBox');
+    const ctrls = document.getElementById('v112ShareControls');
+    const mainLbl = document.getElementById('v112SharePrimaryLabel');
+    const tabCard = document.getElementById('v112ShareTabCard');
+    const tabText = document.getElementById('v112ShareTabText');
+    const saveBtn = document.getElementById('shareSavePngOptBtn');
+    if (tabCard) tabCard.classList.toggle('active', isCard);
+    if (tabText) tabText.classList.toggle('active', !isCard);
+    if (stage) stage.style.display = isCard ? 'flex' : 'none';
+    if (ctrls) ctrls.style.display = isCard ? 'flex' : 'none';
+    if (txtBox) txtBox.style.display = isCard ? 'none' : 'block';
+    if (saveBtn) saveBtn.style.display = isCard ? 'inline-flex' : 'none';
+    if (mainLbl) mainLbl.textContent = isCard ? 'مشاركة البطاقة الآن' : 'مشاركة النص الآن';
+
+    if (isCard) {
+      loadLogoOnce((im) => {
+        const c = drawV113WatermarkCard(v113ShareSt.payload, im);
+        const imgEl = document.getElementById('v112SharePreviewImg');
+        if (imgEl) {
+          imgEl.src = c.toDataURL('image/png');
+          imgEl.className = v113ShareSt.ratio === '9:16' ? 'is-story' : 'is-square';
+        }
+      });
+    }
+  }
+
+  async function doV113Share(forceSave = false) {
+    const p = v113ShareSt.payload; if (!p) return;
+    const plain = p.plainText || `${p.body || ''}\n— ${p.footer || 'يونس راديو'}`;
+    if (v113ShareSt.mode === 'text' && !forceSave) {
+      if (typeof closeModal === 'function') closeModal('shareSheetModal');
+      if (window.AndroidBridge && window.AndroidBridge.shareText) { try { window.AndroidBridge.shareText(plain); return; } catch {} }
+      if (navigator.share) { try { await navigator.share({ title: p.header || 'يونس راديو', text: plain }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(plain); showToast('تم نسخ النص 📋'); } catch {}
+      return;
+    }
+    const c = await new Promise(res => loadLogoOnce(im => res(drawV113WatermarkCard(p, im))));
+    const fname = (p.filename || 'younis-card.png').replace(/\.png$/i, '') + (v113ShareSt.ratio === '9:16' ? '-story.png' : '.png');
+    if (typeof closeModal === 'function') closeModal('shareSheetModal');
+    if (forceSave) {
+      const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = fname; a.click();
+      if (typeof showToast === 'function') showToast('💾 تم حفظ البطاقة بجودة عالية');
+      return;
+    }
+    if (window.AndroidBridge && window.AndroidBridge.shareImageBase64) {
+      try { window.AndroidBridge.shareImageBase64(c.toDataURL('image/png').split(',')[1], plain); return; } catch {}
+    }
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    if (blob && navigator.share && typeof File !== 'undefined') {
+      try {
+        const f = new File([blob], fname, { type: 'image/png' });
+        if (!navigator.canShare || navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: p.header || 'يونس راديو', text: plain }); return; }
+      } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = fname; a.click();
+  }
+
+  window.v8OpenShareSheet = function v113OpenShareStudio(payload) {
+    v113ShareSt.payload = payload || {};
+    v113ShareSt.fontDelta = 0;
+    const prev = document.getElementById('sharePreviewBox');
+    if (prev) prev.textContent = payload.plainText || payload.body || '';
+    const lbl = document.querySelector('.v112-sign-toggle span');
+    if (lbl) lbl.textContent = 'خلفية مائية (يونس راديو)';
+    document.getElementById('shareSheetModal')?.classList.add('open');
+    refreshV113SharePreview();
+  };
+
+  // --------------------------------------------------------------------------
+  // 2. STATION REAL ARTWORK ENRICHER + WHITE-BOX FIX + 12 DISTINCT GRADIENTS
+  // --------------------------------------------------------------------------
+  const STATION_ART_CACHE_KEY = 'younis_v113_station_art_cache';
+  let stationArtCache = {};
+  try { stationArtCache = JSON.parse(localStorage.getItem(STATION_ART_CACHE_KEY) || '{}') || {}; } catch {}
+
+  const DISTINCT_GRADS = [
+    'linear-gradient(135deg,#0f766e,#064e3b)',
+    'linear-gradient(135deg,#1d4ed8,#1e3a8a)',
+    'linear-gradient(135deg,#b45309,#78350f)',
+    'linear-gradient(135deg,#7c2d12,#431407)',
+    'linear-gradient(135deg,#6d28d9,#3b0764)',
+    'linear-gradient(135deg,#0369a1,#0c4a6e)',
+    'linear-gradient(135deg,#be185d,#831843)',
+    'linear-gradient(135deg,#15803d,#14532d)',
+    'linear-gradient(135deg,#991b1b,#450a0a)',
+    'linear-gradient(135deg,#0e7490,#164e63)',
+    'linear-gradient(135deg,#854d0e,#422006)',
+    'linear-gradient(135deg,#334155,#0f172a)'
+  ];
+
+  // Curated verified online icons/portraits for top Arabic stations & reciters!
+  const KNOWN_STATION_ART = [
+    { rx: /nogoum|نجوم/i, url: 'https://www.nogoumfm.net/wp-content/uploads/2020/03/Nogoum-FM-Logo.png', darkBg: true },
+    { rx: /9090|٩٠٩٠/i, url: 'https://www.elradio9090.com/favicon.ico', darkBg: true },
+    { rx: /مشاري|العفاسي|alafasy|mishary/i, term: 'Mishary Rashid Alafasy' },
+    { rx: /ياسر\s*الدوسري|dosari/i, term: 'Yasser Al Dosari' },
+    { rx: /مصطفى\s*إسماعيل|mustafa\s*ismail/i, term: 'Mustafa Ismail Quran' },
+    { rx: /المنشاوي|minshawi/i, term: 'Mohamed Siddiq El-Minshawi' },
+    { rx: /عبد\s*الباسط|abdul\s*basit/i, term: 'Abdul Basit Abdus Samad' },
+    { rx: /الحصري|husary/i, term: 'Mahmoud Khalil Al-Husary' },
+    { rx: /الشاطري|shatri/i, term: 'Abu Bakr Al Shatri' },
+    { rx: /عبد\s*الرشيد\s*صوفي|soufi/i, term: 'Abdul Rashid Sufi' },
+    { rx: /عادل\s*ريان|adel\s*rayan/i, term: 'Adel Rayan Quran' },
+    { rx: /ماهر\s*المعيقلي|muaiqly/i, term: 'Maher Al Muaiqly' },
+    { rx: /سعد\s*الغامدي|ghamdi/i, term: 'Saad Al Ghamdi' },
+    { rx: /السديس|sudais/i, term: 'Abdul Rahman Al Sudais' },
+    { rx: /القرآن\s*الكريم\s*من\s*القاهرة|quran.*cairo/i, term: 'إذاعة القرآن الكريم من القاهرة' },
+    { rx: /راديو\s*مصر|radio\s*masr/i, term: 'راديو مصر' },
+    { rx: /أم\s*كلثوم|kalthom|kalthoum/i, term: 'Umm Kulthum' },
+    { rx: /عمرو\s*دياب|amr\s*diab/i, term: 'Amr Diab' },
+    { rx: /فيروز|fairouz|fairuz/i, term: 'Fairuz' },
+    { rx: /الجزيرة|jazeera/i, term: 'Al Jazeera Arabic' },
+    { rx: /العربية|alarabiya/i, term: 'Al Arabiya' },
+    { rx: /سكاي\s*نيوز|sky\s*news/i, term: 'Sky News Arabia' }
+  ];
+
+  function hashStr(s) {
+    let h = 0; for (let i = 0; i < s.length; i++) h = ((h << 5) - h) + s.charCodeAt(i);
+    return Math.abs(h);
+  }
+
+  let artFetchQueue = [];
+  let artFetching = false;
+  async function pumpStationArtQueue() {
+    if (artFetching || !artFetchQueue.length) return;
+    artFetching = true;
+    while (artFetchQueue.length) {
+      const job = artFetchQueue.shift();
+      if (stationArtCache[job.key]) { job.apply(stationArtCache[job.key]); continue; }
+      try {
+        const r = await fetch(`https://itunes.apple.com/search?limit=1&term=${encodeURIComponent(job.term)}`);
+        if (r.ok) {
+          const j = await r.json();
+          const art = j?.results?.[0]?.artworkUrl100?.replace('100x100', '300x300');
+          if (art) {
+            stationArtCache[job.key] = art;
+            try { localStorage.setItem(STATION_ART_CACHE_KEY, JSON.stringify(stationArtCache)); } catch {}
+            job.apply(art);
+          } else {
+            stationArtCache[job.key] = 'NONE';
+          }
+        }
+      } catch {}
+      await new Promise(res => setTimeout(res, 160));
+    }
+    artFetching = false;
+  }
+
+  function enhanceStationCoversNow() {
+    const cards = document.querySelectorAll('#stationsContainer .station-card');
+    cards.forEach(card => {
+      const nameEl = card.querySelector('.station-name');
+      const coverWrap = card.querySelector('.v11-cover-art, .station-cover, .v11-cover-art-fallback')?.parentElement || card.querySelector('.v11-cover-art');
+      const fb = card.querySelector('.v11-cover-art-fallback');
+      if (!nameEl || !fb) return;
+      const stName = nameEl.textContent.trim();
+
+      // Give every fallback tile a unique rich gradient instead of 20 identical green boxes!
+      fb.style.background = DISTINCT_GRADS[hashStr(stName) % DISTINCT_GRADS.length];
+
+      const existingImg = card.querySelector('img');
+      // If existing image is broken or missing, auto-enrich from curated / iTunes cache!
+      const applyArtUrl = (url) => {
+        if (!url || url === 'NONE') return;
+        let im = card.querySelector('img.v113-auto-art');
+        if (!im) {
+          im = document.createElement('img');
+          im.className = 'v113-auto-art';
+          im.loading = 'lazy';
+          im.referrerPolicy = 'no-referrer';
+          im.onerror = () => { im.remove(); fb.style.display = 'flex'; };
+          fb.parentElement.insertBefore(im, fb);
+        }
+        im.src = url;
+        fb.style.display = 'none';
+      };
+
+      const needsArt = !existingImg || existingImg.style.display === 'none' || !existingImg.getAttribute('src');
+      if (needsArt) {
+        const rule = KNOWN_STATION_ART.find(r => r.rx.test(stName));
+        const key = rule ? ('k_' + (rule.term || rule.url)) : ('s_' + stName.slice(0, 28));
+        if (rule && rule.url) {
+          applyArtUrl(rule.url);
+        } else if (stationArtCache[key] && stationArtCache[key] !== 'NONE') {
+          applyArtUrl(stationArtCache[key]);
+        } else if (!stationArtCache[key] && rule && rule.term) {
+          artFetchQueue.push({ key, term: rule.term, apply: applyArtUrl });
+        }
+      }
+    });
+    pumpStationArtQueue();
+  }
+
+  // Auto-Fetch Real Posters for All 50 Podcast Cards (cached in localStorage!)
+  const POD_ART_KEY = 'younis_v113_pod_art_cache';
+  let podArtCache = {};
+  try { podArtCache = JSON.parse(localStorage.getItem(POD_ART_KEY) || '{}') || {}; } catch {}
+
+  let podArtBusy = false;
+  async function enrichPodcastPosters() {
+    const cards = document.querySelectorAll('#v11HeritageMount .v11-poster-card[data-pod-id]');
+    if (!cards.length) return;
+    const toFetch = [];
+    cards.forEach(c => {
+      const pid = c.getAttribute('data-pod-id');
+      const title = c.querySelector('.v11-poster-title')?.textContent?.trim() || '';
+      const artBox = c.querySelector('.v11-poster-art');
+      const fb = c.querySelector('.v11-poster-fallback');
+      if (!artBox || !fb) return;
+      const hasImg = artBox.querySelector('img') && artBox.querySelector('img').style.display !== 'none';
+      if (hasImg) return;
+
+      const applyImg = (url) => {
+        if (!url || url === 'NONE') return;
+        let im = artBox.querySelector('img.v113-pod-art');
+        if (!im) {
+          im = document.createElement('img');
+          im.className = 'v113-pod-art';
+          im.loading = 'lazy';
+          im.referrerPolicy = 'no-referrer';
+          im.onerror = () => { im.remove(); fb.style.display = 'flex'; };
+          artBox.insertBefore(im, fb);
+        }
+        im.src = url;
+        fb.style.display = 'none';
+      };
+
+      if (podArtCache[pid] && podArtCache[pid] !== 'NONE') {
+        applyImg(podArtCache[pid]);
+      } else if (!podArtCache[pid] && title) {
+        toFetch.push({ pid, term: title.replace(/\(.*?\)|—.*/g, '').trim(), applyImg });
+      }
+    });
+    if (podArtBusy || !toFetch.length) return;
+    podArtBusy = true;
+    for (const job of toFetch) {
+      if (podArtCache[job.pid]) continue;
+      try {
+        const r = await fetch(`https://itunes.apple.com/search?media=podcast&entity=podcast&limit=1&term=${encodeURIComponent(job.term)}`);
+        if (r.ok) {
+          const j = await r.json();
+          const art = j?.results?.[0]?.artworkUrl600 || j?.results?.[0]?.artworkUrl100;
+          if (art) {
+            podArtCache[job.pid] = art;
+            try { localStorage.setItem(POD_ART_KEY, JSON.stringify(podArtCache)); } catch {}
+            job.applyImg(art);
+          } else {
+            podArtCache[job.pid] = 'NONE';
+          }
+        }
+      } catch {}
+      await new Promise(res => setTimeout(res, 150));
+    }
+    podArtBusy = false;
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. HOME QUICK-ACCESS BAR: ADD "📖 المصحف" FIRST IN SINGLE SYMMETRICAL ROW
+  // --------------------------------------------------------------------------
+  function enhanceHomeQuickPills() {
+    const row = document.querySelector('#homePanel .v8-calm-pills-row');
+    if (!row || row.querySelector('#v113QuickMushafPill')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'v113QuickMushafPill';
+    btn.className = 'v8-calm-pill';
+    btn.innerHTML = '📖 المصحف الشريف';
+    btn.onclick = () => {
+      if (typeof selectCategory === 'function') selectCategory('MUSHAF');
+    };
+    row.insertBefore(btn, row.firstChild);
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. DESKTOP TOPBAR: COMPACT TOGGLEABLE "⚡ سريع (1-9)" BAR
+  // --------------------------------------------------------------------------
+  function setupDesktopSpeedDialToggle() {
+    const sd = document.getElementById('speedDialBar');
+    if (!sd || document.getElementById('v113SpeedDialToggle')) return;
+    const hdr = document.querySelector('.section-header');
+    if (!hdr) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'v113SpeedDialToggle';
+    btn.className = 'btn btn-sm v113-desktop-only';
+    btn.textContent = '⚡ سريع (1-9)';
+    btn.onclick = () => {
+      const open = sd.classList.toggle('v113-sd-open');
+      btn.classList.toggle('btn-gold', open);
+    };
+    hdr.appendChild(btn);
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. MUSHAF PRO FULLSCREEN: EXPLICIT "▲ إخفاء" BUTTON + PAGES 1-2 CENTERED + AUTO-FIT
+  // --------------------------------------------------------------------------
+  function enhanceMushafV113() {
+    const canvas = document.getElementById('mushafPageCanvas');
+    const sheet = document.querySelector('#mushafPanel .v112-fs-hud-sheet');
+    if (sheet && !sheet.querySelector('#v113FsHideHudBtn')) {
+      const hideRow = document.createElement('div');
+      hideRow.className = 'v113-fs-hide-row';
+      hideRow.innerHTML = `<button type="button" class="btn btn-sm v113-fs-hide-btn" id="v113FsHideHudBtn">▲ إخفاء الأدوات والعودة للورقة</button>`;
+      sheet.appendChild(hideRow);
+      document.getElementById('v113FsHideHudBtn').onclick = () => {
+        document.body.classList.add('mushaf-fs-hud-hidden');
+      };
+    }
+
+    if (canvas) {
+      const meta = document.getElementById('mushafPageMetaStrip')?.textContent || '';
+      const pm = meta.match(/صفحة\s*(\d+)/);
+      const pNum = pm ? parseInt(pm[1], 10) : 0;
+      canvas.classList.toggle('v113-mushaf-opening-page', pNum === 1 || pNum === 2);
+
+      // Wrap ayahs in a flex body container so footer page number stays pinned to bottom of paper!
+      const footerEl = canvas.querySelector('.mushaf-page-footer-num');
+      if (footerEl && !canvas.querySelector('.v113-mushaf-text-body')) {
+        const bodyDiv = document.createElement('div');
+        bodyDiv.className = 'v113-mushaf-text-body';
+        while (canvas.firstChild && canvas.firstChild !== footerEl) {
+          bodyDiv.appendChild(canvas.firstChild);
+        }
+        canvas.insertBefore(bodyDiv, footerEl);
+      }
+
+      // Smart Auto-Fit font scaling in Fullscreen so normal pages fill viewport without huge blank bottom!
+      if (document.body.classList.contains('mushaf-true-fullscreen') && pNum > 2) {
+        const bodyDiv = canvas.querySelector('.v113-mushaf-text-body');
+        if (bodyDiv && bodyDiv.textContent.trim().length > 40) {
+          const targetH = window.innerHeight * 0.78;
+          let fs = parseFloat(getComputedStyle(canvas).fontSize) || 26;
+          if (bodyDiv.scrollHeight < targetH * 0.68 && fs < 36) {
+            const boost = Math.min(36, Math.round(fs * Math.sqrt(targetH / Math.max(120, bodyDiv.scrollHeight))));
+            canvas.style.fontSize = boost + 'px';
+          }
+        }
+      }
+    }
+  }
+
+  // Native Android calls this with real DisplayCutout height (for Honor 400 Pro & punch-hole cameras!)
+  window.v113SetCutoutTop = function(px) {
+    const val = Math.max(0, Math.round(Number(px) || 0));
+    document.documentElement.style.setProperty('--android-cutout-top', val + 'px');
+  };
+
+  // Wire Share Studio v11.3 controls & observe dynamic renders
+  function wireV113All() {
+    const tCard = document.getElementById('v112ShareTabCard');
+    const tText = document.getElementById('v112ShareTabText');
+    if (tCard) tCard.onclick = () => { v113ShareSt.mode = 'card'; refreshV113SharePreview(); };
+    if (tText) tText.onclick = () => { v113ShareSt.mode = 'text'; refreshV113SharePreview(); };
+    ['v112RatioSquare', 'v112RatioStory'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.onclick = () => {
+        v113ShareSt.ratio = b.getAttribute('data-ratio') || '1:1';
+        document.getElementById('v112RatioSquare')?.classList.toggle('active', v113ShareSt.ratio === '1:1');
+        document.getElementById('v112RatioStory')?.classList.toggle('active', v113ShareSt.ratio === '9:16');
+        refreshV113SharePreview();
+      };
+    });
+    document.querySelectorAll('#v112ShareSwatches .v112-swatch').forEach(sw => {
+      sw.onclick = () => {
+        v113ShareSt.pal = sw.getAttribute('data-pal') || 'theme';
+        document.querySelectorAll('#v112ShareSwatches .v112-swatch').forEach(x => x.classList.toggle('active', x === sw));
+        refreshV113SharePreview();
+      };
+    });
+    const wmChk = document.getElementById('v112ShareShowSign');
+    if (wmChk) wmChk.onchange = () => { v113ShareSt.showWatermark = wmChk.checked; refreshV113SharePreview(); };
+    const fDec = document.getElementById('v112ShareFontDec');
+    const fInc = document.getElementById('v112ShareFontInc');
+    if (fDec) fDec.onclick = () => { v113ShareSt.fontDelta = Math.max(-4, v113ShareSt.fontDelta - 1); refreshV113SharePreview(); };
+    if (fInc) fInc.onclick = () => { v113ShareSt.fontDelta = Math.min(4, v113ShareSt.fontDelta + 1); refreshV113SharePreview(); };
+    const prim = document.getElementById('v112SharePrimaryBtn');
+    if (prim) prim.onclick = () => doV113Share(false);
+    const sv = document.getElementById('shareSavePngOptBtn');
+    if (sv) sv.onclick = () => doV113Share(true);
+
+    // Hook renderStations, v8RenderHomeView, v7RenderMushafView, v4RenderPodcastsView
+    if (typeof window.renderStations === 'function') {
+      const prevRS = window.renderStations;
+      window.renderStations = function() {
+        prevRS();
+        setTimeout(enhanceStationCoversNow, 30);
+        setupDesktopSpeedDialToggle();
+      };
+      renderStations = window.renderStations;
+    }
+    if (typeof window.v8RenderHomeView === 'function') {
+      const prevH = window.v8RenderHomeView;
+      window.v8RenderHomeView = function() { prevH(); enhanceHomeQuickPills(); };
+    }
+    if (typeof window.v7RenderMushafView === 'function') {
+      const prevM = window.v7RenderMushafView;
+      window.v7RenderMushafView = function(skip) {
+        prevM(skip);
+        setTimeout(enhanceMushafV113, 80);
+        setTimeout(enhanceMushafV113, 500);
+      };
+    }
+
+    // Observe podcast gallery mount to auto-load real posters for all 50 podcasts
+    const podMount = document.getElementById('v11HeritageMount');
+    if (podMount && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => setTimeout(enrichPodcastPosters, 80)).observe(podMount, { childList: true });
+    }
+    // Observe mushaf canvas async loads to pin page number & auto-fit
+    const mPanel = document.getElementById('mushafPanel');
+    if (mPanel && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => setTimeout(enhanceMushafV113, 60)).observe(mPanel, { childList: true, subtree: true });
+    }
+
+    enhanceHomeQuickPills();
+    setupDesktopSpeedDialToggle();
+    setTimeout(enhanceStationCoversNow, 250);
+    setTimeout(enrichPodcastPosters, 400);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireV113All);
+  else wireV113All();
 })();

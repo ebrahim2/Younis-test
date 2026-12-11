@@ -286,6 +286,29 @@ namespace YounisRadioDesktop
 
                 core.WebMessageReceived += Core_WebMessageReceived;
 
+                // v11.3 True Fullscreen Support for Mushaf (hides Windows title bar & taskbar cleanly!)
+                WindowState _preFsState = WindowState.Normal;
+                core.ContainsFullScreenElementChanged += (_, __) =>
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        if (core.ContainsFullScreenElement)
+                        {
+                            _preFsState = this.WindowState;
+                            this.WindowStyle = WindowStyle.None;
+                            this.ResizeMode = ResizeMode.NoResize;
+                            this.WindowState = WindowState.Normal;
+                            this.WindowState = WindowState.Maximized;
+                        }
+                        else
+                        {
+                            this.ResizeMode = ResizeMode.CanResize;
+                            this.WindowStyle = WindowStyle.SingleBorderWindow;
+                            this.WindowState = _preFsState == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+                        }
+                    });
+                };
+
                 string wwwrootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot");
                 if (Directory.Exists(wwwrootPath))
                 {
@@ -321,8 +344,8 @@ namespace YounisRadioDesktop
             {
                 await Task.Delay(5000);
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/11.2");
-                var resp = await http.GetAsync("https://api.github.com/repos/ebrahim2/Younis-Radio-Desktop/releases/latest");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/11.3");
+                var resp = await http.GetAsync("https://api.github.com/repos/ebrahim2/Younis-test/releases/latest");
                 if (!resp.IsSuccessStatusCode) return;
 
                 string json = await resp.Content.ReadAsStringAsync();

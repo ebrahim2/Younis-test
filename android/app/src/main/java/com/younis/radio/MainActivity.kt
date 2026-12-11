@@ -68,8 +68,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         const val PRAYER_NOTIF_ID = 5102
         const val UPDATE_NOTIF_ID = 5103
         private const val REQ_PERMS = 5110
-        private const val CURRENT_VERSION_NUM = 11.2
-        private const val CURRENT_VERSION_CODE = 112
+        private const val CURRENT_VERSION_NUM = 11.3
+        private const val CURRENT_VERSION_CODE = 113
         private const val FRIDAY_NOTIF_ID = 5104
     }
 
@@ -261,6 +261,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             metaPrefs.edit().putInt("last_ver", CURRENT_VERSION_CODE).apply()
         }
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+
+        // v11.3 Detect front camera cutout height (Honor 400 Pro / punch-hole) & pass to Mushaf Fullscreen CSS!
+        window.decorView.setOnApplyWindowInsetsListener { v, insets ->
+            val topCutoutPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                insets.displayCutout?.safeInsetTop ?: 0
+            } else 0
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            val topDp = if (topCutoutPx > 0) Math.max(46, Math.round(topCutoutPx / density) + 8) else 0
+            if (topDp > 0) {
+                webView.postDelayed({
+                    webView.evaluateJavascript("if (window.v113SetCutoutTop) window.v113SetCutoutTop($topDp);", null)
+                }, 800L)
+            }
+            v.onApplyWindowInsets(insets)
+        }
         checkGitHubUpdateInBackground(manual = false)
     }
 
@@ -416,11 +431,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun fetchLatestReleaseTagDualSource(): String {
         // Source 1: Direct GitHub /releases/latest HTTP 302 redirect (ZERO API Rate Limit 403!)
         try {
-            val conn = URL("https://github.com/ebrahim2/YounisRadio-Android/releases/latest").openConnection() as HttpURLConnection
+            val conn = URL("https://github.com/ebrahim2/Younis-test/releases/latest").openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 9000
             conn.readTimeout = 9000
-            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/11.2")
+            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/11.3")
             val code = conn.responseCode
             val loc = conn.getHeaderField("Location") ?: ""
             conn.disconnect()
@@ -432,10 +447,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         // Source 2: GitHub REST API fallback
         try {
-            val conn = URL("https://api.github.com/repos/ebrahim2/YounisRadio-Android/releases/latest").openConnection() as HttpURLConnection
+            val conn = URL("https://api.github.com/repos/ebrahim2/Younis-test/releases/latest").openConnection() as HttpURLConnection
             conn.connectTimeout = 9000
             conn.readTimeout = 9000
-            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/11.2")
+            conn.setRequestProperty("User-Agent", "YounisRadioAndroid/11.3")
             if (conn.responseCode == 200) {
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 conn.disconnect()
@@ -454,7 +469,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 val tag = fetchLatestReleaseTagDualSource()
                 val num = tag.replace("v", "", ignoreCase = true).toDoubleOrNull() ?: 0.0
                 if (num > CURRENT_VERSION_NUM) {
-                    val apkUrl = "https://github.com/ebrahim2/YounisRadio-Android/releases/latest/download/Younis-Radio-Android.apk"
+                    val apkUrl = "https://github.com/ebrahim2/Younis-test/releases/latest/download/Younis-Radio-Android.apk"
                     runOnUiThread {
                         postUpdateNotification(tag, apkUrl)
                         webView.evaluateJavascript(
@@ -843,7 +858,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         c.instanceFollowRedirects = false
                         c.connectTimeout = 15000
                         c.readTimeout = 30000
-                        c.setRequestProperty("User-Agent", "YounisRadioAndroid/11.2")
+                        c.setRequestProperty("User-Agent", "YounisRadioAndroid/11.3")
                         val code = c.responseCode
                         if (code in 301..308) {
                             val loc = c.getHeaderField("Location") ?: break

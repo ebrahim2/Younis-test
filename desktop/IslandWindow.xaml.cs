@@ -289,8 +289,8 @@ namespace YounisRadioDesktop
             int shownVol = _isMuted ? 0 : _volume;
             VolPctTxt.Text = $"{shownVol}%";
             string geomStr = (_isMuted || shownVol == 0)
-                ? "M16.5,12C16.5,11.23 15.48,8.71 14,7.97V10.18L16.45,12.63C16.48,12.43 16.5,12.22 16.5,12ZM4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73L4.27,3ZM12,4L9.91,6.09L12,8.18V4Z"
-                : "M3,9V15H7L12,20V4L7,9H3ZM16.5,12C16.5,11.23 15.48,8.71 14,7.97V16.02C15.48,15.29 16.5,13.77 16.5,12Z";
+                ? "M16.5,12C16.5,11.33 15.48,8.71 14,7.97V10.18L16.45,12.63C16.48,12.43 16.5,12.22 16.5,12ZM4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73L4.27,3ZM12,4L9.91,6.09L12,8.18V4Z"
+                : "M3,9V15H7L12,20V4L7,9H3ZM16.5,12C16.5,11.33 15.48,8.71 14,7.97V16.02C15.48,15.29 16.5,13.77 16.5,12Z";
             var volGeom = Geometry.Parse(geomStr);
             if (MuteIconPath != null) MuteIconPath.Data = volGeom;
             if (VolMuteInnerPath != null) VolMuteInnerPath.Data = volGeom;
@@ -724,7 +724,7 @@ namespace YounisRadioDesktop
                 {
                     string tempExe = Path.Combine(Path.GetTempPath(), "Younis-Radio-Setup-Update.exe");
                     using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/11.2");
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("YounisRadioDesktop/11.3");
                     byte[] bytes = await http.GetByteArrayAsync(_updateDirectExeUrl);
                     await File.WriteAllBytesAsync(tempExe, bytes);
                     Process.Start(new ProcessStartInfo(tempExe) { Arguments = "/SILENT", UseShellExecute = true });

@@ -29,6 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
 class RadioForegroundService : Service() {
@@ -269,8 +270,19 @@ class RadioForegroundService : Service() {
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
         // We manage AudioFocus ourselves (handleAudioFocus = false) so we can intelligently auto-resume after social videos!
+        // v11.3 Instant-Start LoadControl (500ms initial playback buffer instead of 2500ms!)
+        val fastLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000, // minBufferMs
+                30_000, // maxBufferMs
+                500,    // bufferForPlaybackMs (instant radio start!)
+                1_000   // bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+
         exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(fastLoadControl)
             .build()
             .apply {
                 setAudioAttributes(attrs, false)

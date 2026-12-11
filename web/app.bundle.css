@@ -7435,3 +7435,152 @@ body.mushaf-true-fullscreen:not(.mushaf-fs-hud-hidden) .mushaf-page-nav-bar {
 body.mushaf-true-fullscreen.mushaf-fs-hud-hidden .v112-fs-pull-tab {
   display: flex;
 }
+
+
+/* ===== v11.3 SYMMETRY, DESKTOP DECLUTTER, STATION LOGOS, MUSHAF CUTOUT & FULL PAPER ===== */
+
+/* 1. Home Quick-Access Pills: Single Symmetrical Row + Sleek Visible Scrollbar on Desktop */
+@media (min-width: 960px) {
+  .v8-calm-pills-row {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: thin !important;
+    scrollbar-color: rgba(52, 211, 153, 0.45) rgba(255, 255, 255, 0.05) !important;
+    padding-bottom: 8px !important;
+  }
+  .v8-calm-pills-row::-webkit-scrollbar {
+    display: block !important;
+    height: 6px !important;
+  }
+  .v8-calm-pills-row::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 99px;
+  }
+  .v8-calm-pills-row::-webkit-scrollbar-thumb {
+    background: rgba(52, 211, 153, 0.48);
+    border-radius: 99px;
+  }
+
+  /* 2. Desktop Topbar Declutter: Hide Duplicate #quickTabs & #topSearchBtn, Slim Prayer Bar, Toggleable SpeedDial */
+  #quickTabs,
+  #topSearchBtn {
+    display: none !important;
+  }
+  .prayer-bar {
+    padding: 6px 14px !important;
+    margin-bottom: 6px !important;
+    border-radius: 12px !important;
+  }
+  #speedDialBar {
+    display: none !important;
+  }
+  #speedDialBar.v113-sd-open {
+    display: flex !important;
+    margin-bottom: 8px !important;
+  }
+  .v113-desktop-only {
+    display: inline-flex !important;
+  }
+}
+@media (max-width: 959px) {
+  .v113-desktop-only { display: none !important; }
+}
+
+/* 3. Fix White-Square Station Logos -> Sleek Dark Frosted Container + Smooth Cover */
+.station-card .v11-cover-art,
+.station-card .station-cover {
+  background: linear-gradient(135deg, #0d2230, #08151f) !important;
+  overflow: hidden !important;
+}
+.station-card .v11-cover-art img,
+.station-card img.v113-auto-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  background: #0d1b26 !important;
+}
+
+/* 4. Mushaf Pro Fullscreen: True Edge-to-Edge Paper + Camera Cutout Safety + Pinned Page Number + Pages 1-2 Centered */
+body.mushaf-true-fullscreen .mushaf-page-canvas {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-height: 100dvh !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  /* Safe top padding below Honor 400 Pro / punch-hole front camera! */
+  padding: calc(max(var(--android-cutout-top, 0px), env(safe-area-inset-top, 0px)) + 28px) clamp(18px, 6vw, 96px) max(20px, env(safe-area-inset-bottom, 0px)) !important;
+  box-sizing: border-box !important;
+}
+
+/* Mobile punch-hole camera extra fallback when WebView reports 0px */
+@media (max-width: 900px) {
+  body.mushaf-true-fullscreen .mushaf-page-canvas {
+    padding-top: max(56px, calc(var(--android-cutout-top, 0px) + 18px), calc(env(safe-area-inset-top, 0px) + 28px)) !important;
+  }
+  body.mushaf-true-fullscreen .v112-page-corner-ribbon {
+    top: max(48px, calc(var(--android-cutout-top, 0px) + 8px), calc(env(safe-area-inset-top, 0px) + 16px)) !important;
+  }
+}
+
+/* Centered readable text column inside edge-to-edge paper on Desktop */
+@media (min-width: 900px) {
+  body.mushaf-true-fullscreen .v113-mushaf-text-body {
+    max-width: 960px;
+    width: 100%;
+    margin: auto;
+  }
+  body.mushaf-true-fullscreen .v112-page-corner-ribbon {
+    top: 12px !important;
+    left: 24px !important;
+  }
+}
+
+/* Pin Page Number cleanly to bottom of paper */
+.mushaf-page-canvas .mushaf-page-footer-num {
+  margin-top: auto !important;
+  padding-top: 16px !important;
+  text-align: center !important;
+  opacity: 0.85;
+}
+
+/* Special Ornamental Vertical Centering for Pages 1 & 2 (Al-Fatiha & Start of Al-Baqarah) */
+.mushaf-page-canvas.v113-mushaf-opening-page {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+}
+.mushaf-page-canvas.v113-mushaf-opening-page .v113-mushaf-text-body {
+  margin: auto !important;
+  text-align: center !important;
+  max-width: 680px !important;
+  padding: 26px 22px !important;
+  border: 2px solid rgba(180, 130, 50, 0.35);
+  border-radius: 20px;
+  font-size: 1.18em !important;
+  line-height: 2.35 !important;
+}
+
+/* Compact 2-Row Floating HUD + Explicit "▲ إخفاء" Button */
+.v113-fs-hide-row {
+  display: none;
+  justify-content: center;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+body.mushaf-true-fullscreen:not(.mushaf-fs-hud-hidden) .v113-fs-hide-row {
+  display: flex !important;
+}
+.v113-fs-hide-btn {
+  padding: 5px 18px !important;
+  border-radius: 99px !important;
+  background: rgba(52, 211, 153, 0.16) !important;
+  border: 1px solid rgba(52, 211, 153, 0.45) !important;
+  color: var(--accent, #34d399) !important;
+  font-weight: 800 !important;
+}
