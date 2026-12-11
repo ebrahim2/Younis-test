@@ -7584,3 +7584,51 @@ body.mushaf-true-fullscreen:not(.mushaf-fs-hud-hidden) .v113-fs-hide-row {
   color: var(--accent, #34d399) !important;
   font-weight: 800 !important;
 }
+
+
+/* ===== v11.4 SHARE IDEA SWITCHER (IDEA 1 MEDAL vs IDEA 3 CORNER STAMP) ===== */
+.v114-idea-btn {
+  background: rgba(232, 196, 90, 0.14) !important;
+  border: 1px solid rgba(232, 196, 90, 0.48) !important;
+  color: #fde68a !important;
+  font-weight: 800 !important;
+  border-radius: 99px !important;
+}
+
+
+/* ===== v11.5 UNIVERSAL VIEW MODE, MUSHAF FULLSCREEN FILL, SIDEBAR ACCORDION & SHARE TOGGLE ===== */
+.v114-idea-btn {
+  background: rgba(232, 196, 90, 0.14) !important;
+  border: 1px solid rgba(232, 196, 90, 0.48) !important;
+  color: #fde68a !important;
+  font-weight: 800 !important;
+  border-radius: 99px !important;
+}
+
+/* Universal 3-Mode View Switcher across card grids in other sections */
+body[data-view-mode="grid-sm"] .v10-dawlat-grid,
+body[data-view-mode="grid-sm"] .v10-stories-grid {
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)) !important;
+  gap: 8px !important;
+}
+body[data-view-mode="list"] .v10-dawlat-grid,
+body[data-view-mode="list"] .v10-stories-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+/* Ensure sidebar smart tools collapse reliably when toggled */
+.sidebar-tools.v11-tools-collapsed,
+.sidebar-tools.v11-tools-collapsed .v11-tools-grid,
+.sidebar-tools.v11-tools-collapsed > * {
+  display: none !important;
+}
+
+/* Fill Mushaf fullscreen cleanly so footer sits near bottom of paper without awkward gap */
+body.mushaf-true-fullscreen .v113-mushaf-text-body {
+  flex: 1 0 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-evenly !important;
+}

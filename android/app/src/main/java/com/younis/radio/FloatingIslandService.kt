@@ -3,7 +3,9 @@ package com.younis.radio
 import android.app.Service
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -146,6 +148,37 @@ class FloatingIslandService : Service() {
     }
 
     override fun onCreate() {
+        try {
+            val f = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            val rx = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        Intent.ACTION_SCREEN_OFF -> {
+                            try {
+                                isExpanded = false
+                                rootView?.alpha = 0f
+                                rootView?.visibility = View.GONE
+                            } catch (_: Exception) {}
+                        }
+                        Intent.ACTION_SCREEN_ON -> {
+                            try {
+                                rootView?.visibility = View.VISIBLE
+                                rootView?.alpha = getTargetAlpha()
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(rx, f, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(rx, f)
+            }
+        } catch (_: Exception) {}
+
         super.onCreate()
         isRunning = true
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
