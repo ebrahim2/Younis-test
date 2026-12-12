@@ -1,0 +1,65 @@
+name: Younis Radio v14.0 — Unified Release (Web + Android + Windows)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  deploy-web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build Signed Android APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Younis-Radio-Android-v14.0-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+
+  build-desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish Windows Desktop
+        working-directory: desktop
+        run: dotnet publish YounisRadioDesktop.csproj -c Release -r win-x64 --self-contained true -o publish
+      - name: Zip Windows Build
+        working-directory: desktop
+        shell: pwsh
+        run: Compress-Archive -Path publish\* -DestinationPath Younis-Radio-Desktop-v14.0-Win64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Younis-Radio-Desktop-v14.0-Win64
+          path: desktop/Younis-Radio-Desktop-v14.0-Win64.zip
