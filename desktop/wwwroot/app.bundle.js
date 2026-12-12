@@ -836,7 +836,7 @@ const SPIRITUAL_REMINDERS = [
 /* ===== MODULE: app.js ===== */
 // يونس راديو — المنطق البرمجي الرئيسي (الإصدار v8.0 — Fixed Podcasts + Embedded Logo + 105 Azkar)
 
-const APP_VERSION = 'v12.0';
+const APP_VERSION = 'v14.0';
 
 const STORAGE_KEYS = {
   FAVS: 'arab_radio_favs_v2',
@@ -1102,6 +1102,12 @@ const THEME_META_COLORS = {
   'fajr-mist': '#38bdf8',
   parchment: '#8c5a2b',
   oled: '#000000',
+  'quds-dome': '#ca8a04',
+  'baghdad-abbasid': '#0d9488',
+  'chefchaouen-blue': '#2563eb',
+  'alhambra-royal': '#be123c',
+  'kairouan-olive': '#65a30d',
+  'muscat-pearl': '#0891b2',
   dark: '#10b981',
   light: '#059669'
 };
@@ -2045,10 +2051,10 @@ function updateMediaSession(title, artist) {
     navigator.mediaSession.setActionHandler('nexttrack', () => playAdjacent(1));
     try {
       navigator.mediaSession.setActionHandler('seekbackward', (d) => {
-        if (state.currentSurah) audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 15));
+        if (Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 15));
       });
       navigator.mediaSession.setActionHandler('seekforward', (d) => {
-        if (state.currentSurah && Number.isFinite(audio.duration)) {
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
           audio.currentTime = Math.min(audio.duration, audio.currentTime + (d.seekOffset || 15));
         }
       });
@@ -2492,7 +2498,10 @@ function v10ComputeOfflinePrayers(lat, lng, methodCode) {
 function v10ApplyOfflinePrayerFallback() {
   try {
     let lat = 18.2164, lng = 42.5053, method = '4';
-    if (state.prayerCfg.cityVal === 'GPS' && state.prayerCfg.gpsCoords) {
+    if (state.prayerCfg.cityVal === 'CUSTOM_GEO' && state.prayerCfg.customGeo) {
+      lat = state.prayerCfg.customGeo.lat; lng = state.prayerCfg.customGeo.lng;
+      method = String(state.prayerCfg.customGeo.method || '4');
+    } else if (state.prayerCfg.cityVal === 'GPS' && state.prayerCfg.gpsCoords) {
       lat = state.prayerCfg.gpsCoords.lat; lng = state.prayerCfg.gpsCoords.lng;
     } else if (typeof CITY_COORDS !== 'undefined' && CITY_COORDS[state.prayerCfg.cityVal]) {
       lat = CITY_COORDS[state.prayerCfg.cityVal].lat; lng = CITY_COORDS[state.prayerCfg.cityVal].lng;
@@ -2501,7 +2510,16 @@ function v10ApplyOfflinePrayerFallback() {
       const parts = state.prayerCfg.cityVal.split('|'); method = parts[2] || '4';
       if (parts[1] === 'Egypt') { lat = 30.0444; lng = 31.2357; }
     }
-    state.prayerTimings = v10ComputeOfflinePrayers(lat, lng, method);
+    const _rawOff = v10ComputeOfflinePrayers(lat, lng, method);
+    const _offMin = Number((state.prayerCfg && state.prayerCfg.minuteOffset) || 0);
+    if (_offMin) {
+      Object.keys(_rawOff).forEach(k => {
+        const [h, m] = _rawOff[k].split(':').map(n => parseInt(n, 10));
+        const tot = ((h * 60 + m + _offMin) % 1440 + 1440) % 1440;
+        _rawOff[k] = String(Math.floor(tot / 60)).padStart(2, '0') + ':' + String(tot % 60).padStart(2, '0');
+      });
+    }
+    state.prayerTimings = _rawOff;
     let hijriText = '', gregToday = '';
     try { hijriText = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()); } catch {}
     try { gregToday = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()); } catch {}
@@ -2520,12 +2538,17 @@ async function loadPrayerTimes() {
 
   try {
     let url = '';
-    if (state.prayerCfg.cityVal === 'GPS' && state.prayerCfg.gpsCoords) {
+    const _nowD = new Date();
+    const _ddmmyyyy = `${String(_nowD.getDate()).padStart(2, '0')}-${String(_nowD.getMonth() + 1).padStart(2, '0')}-${_nowD.getFullYear()}`;
+    if (state.prayerCfg.cityVal === 'CUSTOM_GEO' && state.prayerCfg.customGeo) {
+      const { lat, lng, method } = state.prayerCfg.customGeo;
+      url = `https://api.aladhan.com/v1/timings/${_ddmmyyyy}?latitude=${lat}&longitude=${lng}&method=${method || 4}`;
+    } else if (state.prayerCfg.cityVal === 'GPS' && state.prayerCfg.gpsCoords) {
       const { lat, lng } = state.prayerCfg.gpsCoords;
-      url = `https://api.aladhan.com/v1/timings?latitude=${lat}&longitude=${lng}&method=4`;
+      url = `https://api.aladhan.com/v1/timings/${_ddmmyyyy}?latitude=${lat}&longitude=${lng}&method=4`;
     } else {
       const [city, country, method] = state.prayerCfg.cityVal.split('|');
-      url = `https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(city)}&country=${encodeURIComponent(country)}&method=${method}`;
+      url = `https://api.aladhan.com/v1/timingsByCity/${_ddmmyyyy}?city=${encodeURIComponent(city)}&country=${encodeURIComponent(country)}&method=${method || 4}`;
     }
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const tmr = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
@@ -2534,7 +2557,14 @@ async function loadPrayerTimes() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const json = await res.json();
     const t = json.data.timings;
-    state.prayerTimings = { Fajr: t.Fajr.slice(0, 5), Dhuhr: t.Dhuhr.slice(0, 5), Asr: t.Asr.slice(0, 5), Maghrib: t.Maghrib.slice(0, 5), Isha: t.Isha.slice(0, 5) };
+    const _v131Shift = (hhmm) => {
+      const off = Number((state.prayerCfg && state.prayerCfg.minuteOffset) || 0);
+      if (!off || !hhmm) return hhmm;
+      const [h, m] = hhmm.split(':').map(n => parseInt(n, 10));
+      const tot = ((h * 60 + m + off) % 1440 + 1440) % 1440;
+      return String(Math.floor(tot / 60)).padStart(2, '0') + ':' + String(tot % 60).padStart(2, '0');
+    };
+    state.prayerTimings = { Fajr: _v131Shift(t.Fajr.slice(0, 5)), Dhuhr: _v131Shift(t.Dhuhr.slice(0, 5)), Asr: _v131Shift(t.Asr.slice(0, 5)), Maghrib: _v131Shift(t.Maghrib.slice(0, 5)), Isha: _v131Shift(t.Isha.slice(0, 5)) };
     const hijri = json.data.date.hijri;
     const hijriText = `${hijri.day} ${hijri.month.ar} ${hijri.year} هـ`;
     let gregToday = '';
@@ -2853,6 +2883,7 @@ function syncOverlayUI() {
 }
 
 function renderCarFavs() {
+  if (typeof window.v139RenderCarSwitcher === 'function') { window.v139RenderCarSwitcher(); return; }
   const grid = document.getElementById('carFavsGrid');
   if (!grid) return;
   const allMap = new Map(getAllLocalStations().map(s => [s.id, s]));
@@ -3039,28 +3070,93 @@ citySelect.onchange = () => {
   state.prayerCfg.cityVal = citySelect.value;
   saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
   loadPrayerTimes();
+  if (typeof window.v8GetActiveCityName === 'function') {
+    const nm = window.v8GetActiveCityName();
+    const sl = document.getElementById('v13SideCityLabel'); if (sl) sl.textContent = nm;
+    const wc = document.getElementById('v131WeatherCityTitle'); if (wc) wc.textContent = nm;
+  }
 };
 
-document.getElementById('gpsLocationBtn').onclick = () => {
+document.getElementById('gpsLocationBtn').onclick = async () => {
+  const noteEl = document.getElementById('v135GpsStatusNote');
+  const setNote = (htmlMsg, isWarn) => {
+    if (!noteEl) return;
+    if (!htmlMsg) { noteEl.style.display = 'none'; noteEl.innerHTML = ''; return; }
+    noteEl.style.display = 'block';
+    noteEl.className = 'v135-gps-note' + (isWarn ? ' is-warn' : '');
+    noteEl.innerHTML = htmlMsg;
+  };
+
+  const applyTrueGpsCoords = (lat, lng) => {
+    state.prayerCfg.gpsCoords = {
+      lat: Number(Number(lat).toFixed(4)),
+      lng: Number(Number(lng).toFixed(4))
+    };
+    state.prayerCfg.gpsCityName = '';
+    state.prayerCfg.cityVal = 'GPS';
+    if (gpsOptGroup) gpsOptGroup.style.display = '';
+    if (citySelect) citySelect.value = 'GPS';
+    saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
+    loadPrayerTimes();
+    if (typeof window.v135SyncGpsCityAndWeather === 'function') {
+      window.v135SyncGpsCityAndWeather(state.prayerCfg.gpsCoords.lat, state.prayerCfg.gpsCoords.lng);
+    } else if (typeof window.v132SyncGpsCityAndWeather === 'function') {
+      window.v132SyncGpsCityAndWeather(state.prayerCfg.gpsCoords.lat, state.prayerCfg.gpsCoords.lng);
+    }
+    setNote('✅ تم التقاط إحداثيات GPS الحقيقية وتحديث مواقيت أم القرى والطقس.', false);
+    showToast('تم ضبط مواقيت أم القرى على موقعك الحقيقي (GPS) 📍');
+  };
+
+  const showGpsUnavailableGuidance = (reasonText) => {
+    setNote(
+      `⚠️ ${reasonText} — لن نقوم بحفظ موقع شبكة غير دقيق. اكتب اسم مدينتك أو محافظتك في خانة البحث أعلاه لضبط المواقيت بدقة 100%. ` +
+      `<button type="button" class="btn btn-sm" id="v135ForceIpBtn" style="margin-top:6px;display:inline-flex;">تحديد تقريبي بالشبكة (اختياري)</button>`,
+      true
+    );
+    const profModal = document.getElementById('v13ProfileModal');
+    const prModal = document.getElementById('prayerSettingsModal');
+    if (profModal && profModal.classList.contains('open') && prModal) {
+      if (typeof closeModal === 'function') closeModal('v13ProfileModal');
+      prModal.classList.add('open');
+      prModal.setAttribute('aria-hidden', 'false');
+    }
+    const inp = document.getElementById('v135CitySearchInput');
+    if (inp) setTimeout(() => inp.focus(), 140);
+    const fBtn = document.getElementById('v135ForceIpBtn');
+    if (fBtn) {
+      fBtn.onclick = async () => {
+        showToast('جاري التحديد التقريبي عبر الشبكة...');
+        try {
+          const r = await fetch('https://get.geojs.io/v1/ip/geo.json');
+          if (r.ok) {
+            const g = await r.json();
+            if (g && g.latitude && g.longitude) {
+              applyTrueGpsCoords(g.latitude, g.longitude);
+              return;
+            }
+          }
+        } catch {}
+        showToast('تعذر الاتصال بخدمة الشبكة — استخدم البحث بالاسم');
+      };
+    }
+    showToast('استخدم البحث بكتابة اسم مدينتك أو فعّل إذن الموقع في المتصفح');
+  };
+
   if (!navigator.geolocation) {
-    showToast('المتصفح لا يدعم تحديد الموقع الجغرافي');
+    showGpsUnavailableGuidance('المتصفح لا يدعم مستشعر GPS المباشر');
     return;
   }
-  showToast('جاري تحديد موقعك لحساب مواقيت الصلاة...');
+  setNote('⏳ جاري التقاط إحداثياتك الدقيقة من مستشعر الموقع...', false);
+  showToast('جاري تحديد إحداثياتك الدقيقة (GPS)...');
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      state.prayerCfg.gpsCoords = {
-        lat: Number(pos.coords.latitude.toFixed(4)),
-        lng: Number(pos.coords.longitude.toFixed(4))
-      };
-      state.prayerCfg.cityVal = 'GPS';
-      gpsOptGroup.style.display = '';
-      citySelect.value = 'GPS';
-      saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
-      loadPrayerTimes();
-      showToast('تم تحديث مواقيت الصلاة حسب موقعك الحالي 📍');
+    (pos) => applyTrueGpsCoords(pos.coords.latitude, pos.coords.longitude),
+    (err) => {
+      const msg = (err && err.code === 1)
+        ? 'تم رفض إذن الوصول للموقع في المتصفح'
+        : 'لم يتمكن الجهاز من التقاط إشارة GPS دقيقة (شائع على الكمبيوتر)';
+      showGpsUnavailableGuidance(msg);
     },
-    () => showToast('تعذر الحصول على الموقع — تأكد من السماح بالوصول للموقع')
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   );
 };
 
@@ -4130,9 +4226,9 @@ function startVisualizerLoop() {
     if (t !== cachedTheme) {
       cachedTheme = t;
       const cs = getComputedStyle(document.documentElement);
-      const acc = (cs.getPropertyValue('--accent') || '#14b8a6').trim();
-      const gld = (cs.getPropertyValue('--gold') || '#fbbf24').trim();
-      const accH = (cs.getPropertyValue('--accent-hover') || acc).trim();
+      const acc = (cs.getPropertyValue('--v13-accent') || cs.getPropertyValue('--accent') || '#27d99b').trim();
+      const gld = (cs.getPropertyValue('--v13-gold') || cs.getPropertyValue('--gold') || '#e7be5b').trim();
+      const accH = (cs.getPropertyValue('--v13-accent-deep') || cs.getPropertyValue('--accent-hover') || acc).trim();
       themeColors = [acc, gld, accH];
     }
     return themeColors;
@@ -4331,6 +4427,7 @@ function syncNowPlayingSheetUI() {
   const st = state.currentStation;
   const meta = getStationVisualMeta(st);
   document.getElementById('npDiscArt').textContent = state.currentSurah ? '📖' : meta.emoji;
+  if (st && typeof window.v134SyncActiveArt === 'function') window.v134SyncActiveArt(st);
   document.getElementById('npCategoryLabel').textContent = st ? (st.group || 'بث مباشر') : 'يونس راديو • بث مباشر';
   document.getElementById('npStationName').textContent = st ? playerName.textContent : 'اختر قناة لبدء الاستماع';
   document.getElementById('npStatusText').textContent = playerStatus.textContent || 'جاهز للتشغيل';
@@ -8297,7 +8394,13 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       { id: 'asir-mist', name: 'ضباب عسير وأبها', sub: 'جبال خضراء وقطّ', swatch: 'linear-gradient(135deg,#22c55e,#0f291e)' },
       { id: 'diriyah-najd', name: 'تراث الدرعية', sub: 'رمال نجدية وذهب', swatch: 'linear-gradient(135deg,#c88a36,#21180f)' },
       { id: 'andalus-zellige', name: 'زليج الأندلس', sub: 'فسيفساء فاسية', swatch: 'linear-gradient(135deg,#3b82f6,#0a1936)' },
-      { id: 'sham-jasmine', name: 'ياسمين الشام', sub: 'ورد دمشقي وأرز', swatch: 'linear-gradient(135deg,#ec4899,#220f1c)' }
+      { id: 'sham-jasmine', name: 'ياسمين الشام', sub: 'ورد دمشقي وأرز', swatch: 'linear-gradient(135deg,#ec4899,#220f1c)' },
+      { id: 'quds-dome', name: 'قبة الصخرة (القدس)', sub: 'أزرق قدسي وذهب القبة', swatch: 'linear-gradient(135deg,#eab308,#0c1e3a)' },
+      { id: 'baghdad-abbasid', name: 'بغداد العباسية', sub: 'فيروز دجلة ونحاس دافئ', swatch: 'linear-gradient(135deg,#14b8a6,#1b1712)' },
+      { id: 'chefchaouen-blue', name: 'شفشاون الزرقاء', sub: 'سحر أزرق المغرب', swatch: 'linear-gradient(135deg,#38bdf8,#0b1d3a)' },
+      { id: 'alhambra-royal', name: 'قصر الحمراء', sub: 'عنّابي غرناطة وذهب', swatch: 'linear-gradient(135deg,#e11d48,#260b14)' },
+      { id: 'kairouan-olive', name: 'زيتون القيروان', sub: 'زيتوني تونسي دافئ', swatch: 'linear-gradient(135deg,#84cc16,#131e12)' },
+      { id: 'muscat-pearl', name: 'لؤلؤة مسقط', sub: 'نهاري لؤلؤي وفيروزي', swatch: 'linear-gradient(135deg,#0891b2,#f1f7f8)' }
     ]},
     { group: '🌐 ثيمات إسلامية عالمية (تراث الأمم)', items: [
       { id: 'ottoman-iznik', name: 'إزنيق العثماني', sub: 'أزرق إزنيق وقرمزي', swatch: 'linear-gradient(135deg,#06b6d4,#881337)' },
@@ -9163,7 +9266,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         document.getElementById('mushafPageCanvas').style.fontSize = v7.mushafFontSize + 'px';
       };
       document.getElementById('mushafFontPlus').onclick = () => {
-        v7.mushafFontSize = Math.min(42, v7.mushafFontSize + 2);
+        v7.mushafFontSize = Math.min(56, v7.mushafFontSize + 2);
         saveV7();
         document.getElementById('mushafPageCanvas').style.fontSize = v7.mushafFontSize + 'px';
       };
@@ -10596,6 +10699,24 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const page = v7.lastReadPage || 1;
     return { num, page, name: SURAH_NAMES[num - 1] || 'الفاتحة' };
   };
+  window.v7GoToMushafPage = function v7GoToMushafPage(pageNum) {
+    v7.mushafViewMode = 'pages';
+    v7.hifzMode = false;
+    if (state.activeCategory !== 'MUSHAF' && typeof switchCategory === 'function') switchCategory('MUSHAF');
+    openMushafPage(pageNum);
+    setTimeout(() => {
+      document.getElementById('mushafPageCanvas')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 140);
+  };
+  window.v7OpenMushafSurah = function v7OpenMushafSurah(surahNum) {
+    v7.mushafViewMode = 'pages';
+    v7.hifzMode = false;
+    if (state.activeCategory !== 'MUSHAF' && typeof switchCategory === 'function') switchCategory('MUSHAF');
+    openMushafSurah(surahNum);
+    setTimeout(() => {
+      document.getElementById('mushafPageCanvas')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 140);
+  };
   window.v8OpenLastMushaf = function v8OpenLastMushaf() {
     v7.mushafViewMode = 'pages';
     v7.hifzMode = false;
@@ -11022,10 +11143,17 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const pill = document.getElementById('carSpeedPill');
     if (pill) {
       pill.classList.remove('active');
-      const sn = document.getElementById('v10CarSpeedNum'); const gb = document.getElementById('v10CarGpsBadge'); if (sn) sn.textContent = '0'; if (gb) gb.textContent = '• اضغط لتفعيل GPS';
+      const sn = document.getElementById('v10CarSpeedNum'); const gb = document.getElementById('v10CarGpsBadge'); if (sn) sn.textContent = '0'; if (gb) gb.textContent = '• GPS تلقائي';
     }
   }
 
+  window.v1310StartCarGpsAlwaysOn = function v1310StartCarGpsAlwaysOn() {
+    if (carSpeedWatchId !== null || window._v112NativeGpsOn) return;
+    toggleCarGpsSpeed();
+  };
+  window.v1310StopCarGpsOnExit = function v1310StopCarGpsOnExit() {
+    stopCarGpsSpeed();
+  };
   function toggleCarGpsSpeed() {
     if (carSpeedWatchId !== null || window._v112NativeGpsOn) {
       stopCarGpsSpeed();
@@ -11039,7 +11167,17 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         if (pill) {
           pill.classList.add('active');
           const sn = document.getElementById('v10CarSpeedNum'); const gb = document.getElementById('v10CarGpsBadge');
-          if (sn) sn.textContent = '0'; if (gb) gb.textContent = '• GPS نشط (جاري القراءة)';
+          if (sn) sn.textContent = '0'; if (gb) gb.textContent = '• GPS نشط';
+        }
+        if (navigator.geolocation && carSpeedWatchId === null) {
+          carSpeedWatchId = navigator.geolocation.watchPosition(
+            (pos) => {
+              const curK = parseInt(document.getElementById('v10CarSpeedNum')?.textContent || '0', 10) || 0;
+              if (typeof window.v139OnCarGpsPosition === 'function') window.v139OnCarGpsPosition(pos, curK);
+            },
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 2000 }
+          );
         }
         return;
       }
@@ -11057,6 +11195,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         const mps = pos.coords && typeof pos.coords.speed === 'number' && pos.coords.speed >= 0 ? pos.coords.speed : 0;
         const kmh = Math.round(mps * 3.6);
         const sn = document.getElementById('v10CarSpeedNum'); const gb = document.getElementById('v10CarGpsBadge'); if (sn) sn.textContent = String(kmh); if (gb) gb.textContent = '• GPS نشط';
+        if (typeof window.v139OnCarGpsPosition === 'function') window.v139OnCarGpsPosition(pos, kmh);
       },
       () => {
         stopCarGpsSpeed();
@@ -11148,7 +11287,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const carOverlay = document.getElementById('carOverlay');
     if (carOverlay && carOverlay.classList.contains('open')) {
       const cc = document.getElementById('carClock');
-      if (cc) cc.textContent = `${hh}:${mm} ${ampm}`;
+      if (cc) cc.innerHTML = `<span class="v1310-clk-num">${hh}:${mm}</span><span class="v1310-clk-ap">${ampm}</span>`;
     }
   }
 
@@ -11170,7 +11309,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const carMute = document.getElementById('carMuteBtn');
     if (carMute) carMute.onclick = () => { muteBtn.click(); window.v91SyncProModes(); };
     const carSpd = document.getElementById('carSpeedPill');
-    if (carSpd) carSpd.onclick = toggleCarGpsSpeed;
+    if (carSpd) carSpd.onclick = () => { if (typeof window.v1310OnGaugeTap === 'function') window.v1310OnGaugeTap(); };
     const closeCar = document.getElementById('closeCarBtn');
     if (closeCar) closeCar.addEventListener('click', stopCarGpsSpeed);
 
@@ -12202,7 +12341,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const accent = (cs.getPropertyValue('--accent') || '#14b8a6').trim();
     const gold = (cs.getPropertyValue('--gold') || '#fbbf24').trim();
     const textPrim = (cs.getPropertyValue('--text-primary') || '#f8fafc').trim();
-    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade'].includes(document.documentElement.getAttribute('data-theme'));
+    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade', 'muscat-pearl'].includes(document.documentElement.getAttribute('data-theme'));
 
     const canvas = document.createElement('canvas');
     canvas.width = 1080;
@@ -12948,6 +13087,9 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 (function initV98UxNavigation() {
   // 1. Home Screen "آخر استماع" (Last Played) Quick Resume Card
   function injectHomeLastPlayedCard() {
+    const legacy = document.getElementById('v98HomeLastPlayedCard');
+    if (legacy) legacy.remove();
+    return;
     const homeEl = document.getElementById('homePanel') || document.querySelector('.v8-home-wrap');
     if (!homeEl) return;
     const last = loadJSON(STORAGE_KEYS.LAST_PLAYED, null);
@@ -13254,28 +13396,153 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
   };
 
   const V10_BACKGROUNDS = [
-    { id: 'theme', name: '🎨 افتراضي الثيم', css: '' },
-    { id: 'haram_night', name: '🕋 ليلة الحرمين', css: 'radial-gradient(circle at 50% 8%, rgba(245,158,11,0.34), transparent 52%), radial-gradient(circle at 18% 82%, rgba(16,185,129,0.28), transparent 50%), linear-gradient(175deg, #07191a 0%, #02090a 100%)' },
-    { id: 'fajr_stars', name: '🌌 سماء الفجر', css: 'radial-gradient(2px 2px at 14% 20%, #fef08a, transparent), radial-gradient(2px 2px at 78% 15%, #ffffff, transparent), radial-gradient(1.5px 1.5px at 46% 32%, #34d399, transparent), radial-gradient(2px 2px at 88% 44%, #fde68a, transparent), radial-gradient(1.5px 1.5px at 28% 58%, #38bdf8, transparent), linear-gradient(180deg, #06182c 0%, #020812 100%)' },
-    { id: 'andalus_arch', name: '🕌 أقواس أندلسية', css: 'repeating-radial-gradient(circle at 50% 115%, rgba(245,158,11,0.11) 0 26px, transparent 26px 54px), linear-gradient(155deg, #0c2e2b 0%, #041312 100%)' },
-    { id: 'desert_gold', name: '🏜️ غروب ذهبي', css: 'radial-gradient(circle at 75% 18%, rgba(251,146,60,0.34), transparent 50%), radial-gradient(circle at 20% 88%, rgba(245,158,11,0.20), transparent 48%), linear-gradient(168deg, #24160e 0%, #0d0704 100%)' },
-    { id: 'emerald_silk', name: '💚 زمرد ليلي', css: 'radial-gradient(circle at 22% 18%, rgba(16,185,129,0.32), transparent 48%), radial-gradient(circle at 82% 80%, rgba(20,184,166,0.22), transparent 48%), linear-gradient(160deg, #052925 0%, #021110 100%)' }
+    { id: 'theme', name: '🎨 افتراضي الثيم', region: 'all', css: '', thumb: '', hd: '', fallback: '', fbThumb: '', wiki: '', bright: false },
+    {"id": "mosque_nabawi", "name": "🕌 المسجد النبوي (المدينة)", "region": "haramain", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/330px-Green_Dome,_Masjid_Al_Nabawi.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/1280px-Green_Dome,_Masjid_Al_Nabawi.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg", "wiki": "Al-Masjid_an-Nabawi", "grad": "linear-gradient(155deg, #06211c 0%, #020b09 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/1280px-Green_Dome,_Masjid_Al_Nabawi.jpg\"), linear-gradient(175deg, #06211c 0%, #020b09 100%)"},
+    {"id": "mosque_haram", "name": "🕋 الحرم المكي ليلاً (مكة)", "region": "haramain", "bright": false, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/330px-Masjid_al-Haram,_Mecca_at_night.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/1280px-Masjid_al-Haram,_Mecca_at_night.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg", "wiki": "Masjid_al-Haram", "grad": "linear-gradient(155deg, #1a140a 0%, #070604 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/1280px-Masjid_al-Haram,_Mecca_at_night.jpg\"), linear-gradient(175deg, #1a140a 0%, #070604 100%)"},
+    {"id": "mosque_quba", "name": "🕌 مسجد قباء (المدينة)", "region": "haramain", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Quba_Mosque_Full_Picture_(2024).jpg/330px-Quba_Mosque_Full_Picture_(2024).jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Quba_Mosque_Full_Picture_(2024).jpg/1280px-Quba_Mosque_Full_Picture_(2024).jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/Masjid_Quba_Mosque.jpg/1280px-Masjid_Quba_Mosque.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/af/Masjid_Quba_Mosque.jpg/330px-Masjid_Quba_Mosque.jpg", "wiki": "Quba_Mosque", "grad": "linear-gradient(155deg, #0c241d 0%, #04100c 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Quba_Mosque_Full_Picture_(2024).jpg/1280px-Quba_Mosque_Full_Picture_(2024).jpg\"), linear-gradient(175deg, #0c241d 0%, #04100c 100%)"},
+    {"id": "mosque_quds", "name": "🌙 قبة الصخرة (القدس)", "region": "haramain", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Dome_of_The_Rock,_Jerusalem.jpg/330px-Dome_of_The_Rock,_Jerusalem.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Dome_of_The_Rock,_Jerusalem.jpg/1280px-Dome_of_The_Rock,_Jerusalem.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/4/40/Dome_of_The_Rock,_Jerusalem.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/4/40/Dome_of_The_Rock,_Jerusalem.jpg", "wiki": "Dome_of_the_Rock", "grad": "linear-gradient(155deg, #081930 0%, #030a16 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Dome_of_The_Rock,_Jerusalem.jpg/1280px-Dome_of_The_Rock,_Jerusalem.jpg\"), linear-gradient(175deg, #081930 0%, #030a16 100%)"},
+    {"id": "mosque_aqsa", "name": "🕌 المسجد الأقصى (القدس)", "region": "haramain", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg/330px-Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg/1280px-Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Al-Aqsa_Mosque.jpg/1280px-Al-Aqsa_Mosque.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Al-Aqsa_Mosque.jpg/330px-Al-Aqsa_Mosque.jpg", "wiki": "Al-Aqsa_Mosque", "grad": "linear-gradient(155deg, #12202e 0%, #060c14 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg/1280px-Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg\"), linear-gradient(175deg, #12202e 0%, #060c14 100%)"},
+    {"id": "mosque_cairo", "name": "🏮 الجامع الأزهر (القاهرة)", "region": "egypt_levant", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/330px-Al_Azhar_Mosque_cairo.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/1280px-Al_Azhar_Mosque_cairo.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Al-Azhar_Mosque.JPG/1280px-Al-Azhar_Mosque.JPG", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Al-Azhar_Mosque.JPG/330px-Al-Azhar_Mosque.JPG", "wiki": "Al-Azhar_Mosque", "grad": "linear-gradient(155deg, #1f140b 0%, #0a0704 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/1280px-Al_Azhar_Mosque_cairo.jpg\"), linear-gradient(175deg, #1f140b 0%, #0a0704 100%)"},
+    {"id": "mosque_muhammadali", "name": "🏰 جامع محمد علي (القلعة)", "region": "egypt_levant", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/20/Mosque_of_Muhammad_Ali_in_Cairo.jpg/330px-Mosque_of_Muhammad_Ali_in_Cairo.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/20/Mosque_of_Muhammad_Ali_in_Cairo.jpg/1280px-Mosque_of_Muhammad_Ali_in_Cairo.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Mosque_of_Muhammad_Ali,_Cairo_Citadel,_2020.jpg/1280px-Mosque_of_Muhammad_Ali,_Cairo_Citadel,_2020.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Mosque_of_Muhammad_Ali,_Cairo_Citadel,_2020.jpg/330px-Mosque_of_Muhammad_Ali,_Cairo_Citadel,_2020.jpg", "wiki": "Mosque_of_Muhammad_Ali", "grad": "linear-gradient(155deg, #241910 0%, #0c0805 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/2/20/Mosque_of_Muhammad_Ali_in_Cairo.jpg/1280px-Mosque_of_Muhammad_Ali_in_Cairo.jpg\"), linear-gradient(175deg, #241910 0%, #0c0805 100%)"},
+    {"id": "mosque_ibntulun", "name": "🕌 مسجد ابن طولون (القاهرة)", "region": "egypt_levant", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Ibn-Tulun_mosque_in_Cairo.jpg/330px-Ibn-Tulun_mosque_in_Cairo.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Ibn-Tulun_mosque_in_Cairo.jpg/1280px-Ibn-Tulun_mosque_in_Cairo.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Ibn_Tulun_Mosque_(Cairo).jpg/1280px-Ibn_Tulun_Mosque_(Cairo).jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Ibn_Tulun_Mosque_(Cairo).jpg/330px-Ibn_Tulun_Mosque_(Cairo).jpg", "wiki": "Mosque_of_Ibn_Tulun", "grad": "linear-gradient(155deg, #22180e 0%, #0c0804 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Ibn-Tulun_mosque_in_Cairo.jpg/1280px-Ibn-Tulun_mosque_in_Cairo.jpg\"), linear-gradient(175deg, #22180e 0%, #0c0804 100%)"},
+    {"id": "mosque_umayyad", "name": "🏛️ الجامع الأموي (دمشق)", "region": "egypt_levant", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/Umayyad_Mosque_-_courtyard.JPG/330px-Umayyad_Mosque_-_courtyard.JPG", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/Umayyad_Mosque_-_courtyard.JPG/1280px-Umayyad_Mosque_-_courtyard.JPG", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/The_Umayyad_Mosque,_the_Courtyard,_Damascus,_Syria.jpg/1280px-The_Umayyad_Mosque,_the_Courtyard,_Damascus,_Syria.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/The_Umayyad_Mosque,_the_Courtyard,_Damascus,_Syria.jpg/330px-The_Umayyad_Mosque,_the_Courtyard,_Damascus,_Syria.jpg", "wiki": "Umayyad_Mosque", "grad": "linear-gradient(155deg, #1a1610 0%, #0a0806 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/Umayyad_Mosque_-_courtyard.JPG/1280px-Umayyad_Mosque_-_courtyard.JPG\"), linear-gradient(175deg, #1a1610 0%, #0a0806 100%)"},
+    {"id": "mosque_samarra", "name": "🌀 ملوية سامراء (العراق)", "region": "egypt_levant", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/81/Great_Mosque_of_Samarra_-_Dec_27,_2017_10.jpg/330px-Great_Mosque_of_Samarra_-_Dec_27,_2017_10.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/81/Great_Mosque_of_Samarra_-_Dec_27,_2017_10.jpg/1280px-Great_Mosque_of_Samarra_-_Dec_27,_2017_10.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Samarra,_Iraq_(25270211056)_edited.jpg/1280px-Samarra,_Iraq_(25270211056)_edited.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Samarra,_Iraq_(25270211056)_edited.jpg/330px-Samarra,_Iraq_(25270211056)_edited.jpg", "wiki": "Great_Mosque_of_Samarra", "grad": "linear-gradient(155deg, #241a0f 0%, #0d0905 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/8/81/Great_Mosque_of_Samarra_-_Dec_27,_2017_10.jpg/1280px-Great_Mosque_of_Samarra_-_Dec_27,_2017_10.jpg\"), linear-gradient(175deg, #241a0f 0%, #0d0905 100%)"},
+    {"id": "mosque_jordan", "name": "💎 الملك عبدالله (عمّان)", "region": "egypt_levant", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b9/King_Abdullah_I_Mosque_(37).jpg/330px-King_Abdullah_I_Mosque_(37).jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b9/King_Abdullah_I_Mosque_(37).jpg/1280px-King_Abdullah_I_Mosque_(37).jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/13/King_Abdullah_I_Mosque.jpg/1280px-King_Abdullah_I_Mosque.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/13/King_Abdullah_I_Mosque.jpg/330px-King_Abdullah_I_Mosque.jpg", "wiki": "King_Abdullah_I_Mosque", "grad": "linear-gradient(155deg, #0a1d33 0%, #040c17 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/b/b9/King_Abdullah_I_Mosque_(37).jpg/1280px-King_Abdullah_I_Mosque_(37).jpg\"), linear-gradient(175deg, #0a1d33 0%, #040c17 100%)"},
+    {"id": "mosque_zayed", "name": "✨ الشيخ زايد ليلاً (أبوظبي)", "region": "gulf_yemen", "bright": false, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/330px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/1280px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "wiki": "Sheikh_Zayed_Grand_Mosque", "grad": "linear-gradient(155deg, #0c172b 0%, #040914 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/1280px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg\"), linear-gradient(175deg, #0c172b 0%, #040914 100%)"},
+    {"id": "mosque_qaboos", "name": "🇴🇲 السلطان قابوس (مسقط)", "region": "gulf_yemen", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/330px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/1280px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d7/Sultan_Qaboos_Grand_Mosque_(1).jpg/1280px-Sultan_Qaboos_Grand_Mosque_(1).jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d7/Sultan_Qaboos_Grand_Mosque_(1).jpg/330px-Sultan_Qaboos_Grand_Mosque_(1).jpg", "wiki": "Sultan_Qaboos_Grand_Mosque", "grad": "linear-gradient(155deg, #0a2026 0%, #040e12 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/1280px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg\"), linear-gradient(175deg, #0a2026 0%, #040e12 100%)"},
+    {"id": "mosque_saleh", "name": "🇾🇪 جامع الصالح (صنعاء)", "region": "gulf_yemen", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/29/Al_Saleh_Mosque.jpg/330px-Al_Saleh_Mosque.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/29/Al_Saleh_Mosque.jpg/1280px-Al_Saleh_Mosque.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/33/Al_Saleh_Mosque_-_Sana'a_2013.jpg/1280px-Al_Saleh_Mosque_-_Sana'a_2013.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/33/Al_Saleh_Mosque_-_Sana'a_2013.jpg/330px-Al_Saleh_Mosque_-_Sana'a_2013.jpg", "wiki": "Al_Saleh_Mosque", "grad": "linear-gradient(155deg, #221912 0%, #0b0805 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/2/29/Al_Saleh_Mosque.jpg/1280px-Al_Saleh_Mosque.jpg\"), linear-gradient(175deg, #221912 0%, #0b0805 100%)"},
+    {"id": "mosque_hassan2", "name": "🇲🇦 الحسن الثاني (المغرب)", "region": "maghreb", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/06/The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg/330px-The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/06/The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg/1280px-The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/32/Hassan_II_Mosque_Plaza.jpg/1280px-Hassan_II_Mosque_Plaza.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/32/Hassan_II_Mosque_Plaza.jpg/330px-Hassan_II_Mosque_Plaza.jpg", "wiki": "Hassan_II_Mosque", "grad": "linear-gradient(155deg, #071e30 0%, #030c14 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/0/06/The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg/1280px-The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg\"), linear-gradient(175deg, #071e30 0%, #030c14 100%)"},
+    {"id": "mosque_koutoubia", "name": "🕌 جامع الكتبية (مراكش)", "region": "maghreb", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/db/Koutoubia_Mosque,Marrakech,Morocco.jpg/330px-Koutoubia_Mosque,Marrakech,Morocco.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/db/Koutoubia_Mosque,Marrakech,Morocco.jpg/1280px-Koutoubia_Mosque,Marrakech,Morocco.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/Koutoubia_mosque_Marrakech.jpg/1280px-Koutoubia_mosque_Marrakech.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/23/Koutoubia_mosque_Marrakech.jpg/330px-Koutoubia_mosque_Marrakech.jpg", "wiki": "Koutoubia_Mosque", "grad": "linear-gradient(155deg, #291610 0%, #100806 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/d/db/Koutoubia_Mosque,Marrakech,Morocco.jpg/1280px-Koutoubia_Mosque,Marrakech,Morocco.jpg\"), linear-gradient(175deg, #291610 0%, #100806 100%)"},
+    {"id": "mosque_kairouan", "name": "🇹🇳 جامع القيروان (تونس)", "region": "maghreb", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0b/Great_Mosque_of_Kairouan_mihrab_view.jpg/330px-Great_Mosque_of_Kairouan_mihrab_view.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0b/Great_Mosque_of_Kairouan_mihrab_view.jpg/1280px-Great_Mosque_of_Kairouan_mihrab_view.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f0/The_Great_Mosque_of_Kairouan,_Tunisia.jpg/1280px-The_Great_Mosque_of_Kairouan,_Tunisia.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f0/The_Great_Mosque_of_Kairouan,_Tunisia.jpg/330px-The_Great_Mosque_of_Kairouan,_Tunisia.jpg", "wiki": "Great_Mosque_of_Kairouan", "grad": "linear-gradient(155deg, #231b10 0%, #0d0a06 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/0/0b/Great_Mosque_of_Kairouan_mihrab_view.jpg/1280px-Great_Mosque_of_Kairouan_mihrab_view.jpg\"), linear-gradient(175deg, #231b10 0%, #0d0a06 100%)"},
+    {"id": "mosque_algiers", "name": "🇩🇿 جامع الجزائر الأعظم", "region": "maghreb", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Djama%C3%A2_El_Djaza%C3%AFr_%E2%80%93_The_Great_Mosque_of_Algiers_1.jpg/330px-Djama%C3%A2_El_Djaza%C3%AFr_%E2%80%93_The_Great_Mosque_of_Algiers_1.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Djama%C3%A2_El_Djaza%C3%AFr_%E2%80%93_The_Great_Mosque_of_Algiers_1.jpg/1280px-Djama%C3%A2_El_Djaza%C3%AFr_%E2%80%93_The_Great_Mosque_of_Algiers_1.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/31/Djamaa_el_Djaza%C3%AFr.jpg/1280px-Djamaa_el_Djaza%C3%AFr.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/31/Djamaa_el_Djaza%C3%AFr.jpg/330px-Djamaa_el_Djaza%C3%AFr.jpg", "wiki": "Djamaa_el_Djazair", "grad": "linear-gradient(155deg, #0a222b 0%, #040e12 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Djama%C3%A2_El_Djaza%C3%AFr_%E2%80%93_The_Great_Mosque_of_Algiers_1.jpg/1280px-Djama%C3%A2_El_Djaza%C3%AFr_%E2%80%93_The_Great_Mosque_of_Algiers_1.jpg\"), linear-gradient(175deg, #0a222b 0%, #040e12 100%)"},
+    {"id": "mosque_chinguetti", "name": "🇲🇷 مسجد شنقيط (موريتانيا)", "region": "maghreb", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/%D9%85%D8%B3%D8%AC%D8%AF_%D8%B4%D9%86%D9%82%D9%8A%D8%B7_%D8%A7%D9%84%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%D9%8A.jpg/330px-%D9%85%D8%B3%D8%AC%D8%AF_%D8%B4%D9%86%D9%82%D9%8A%D8%B7_%D8%A7%D9%84%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%D9%8A.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/%D9%85%D8%B3%D8%AC%D8%AF_%D8%B4%D9%86%D9%82%D9%8A%D8%B7_%D8%A7%D9%84%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%D9%8A.jpg/1280px-%D9%85%D8%B3%D8%AC%D8%AF_%D8%B4%D9%86%D9%82%D9%8A%D8%B7_%D8%A7%D9%84%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%D9%8A.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/Chinguetti_mosquee.jpg/1280px-Chinguetti_mosquee.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/94/Chinguetti_mosquee.jpg/330px-Chinguetti_mosquee.jpg", "wiki": "Chinguetti_Mosque", "grad": "linear-gradient(155deg, #291a0d 0%, #100a05 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/%D9%85%D8%B3%D8%AC%D8%AF_%D8%B4%D9%86%D9%82%D9%8A%D8%B7_%D8%A7%D9%84%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%D9%8A.jpg/1280px-%D9%85%D8%B3%D8%AC%D8%AF_%D8%B4%D9%86%D9%82%D9%8A%D8%B7_%D8%A7%D9%84%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%D9%8A.jpg\"), linear-gradient(175deg, #291a0d 0%, #100a05 100%)"},
+    {"id": "mosque_alhambra", "name": "🏰 قصر الحمراء (غرناطة)", "region": "maghreb", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/330px-Alhambra,_Granada_(7076748527).jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/1280px-Alhambra,_Granada_(7076748527).jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/3/39/Alhambra,_Granada_(7076748527).jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/3/39/Alhambra,_Granada_(7076748527).jpg", "wiki": "Alhambra", "grad": "linear-gradient(155deg, #240c14 0%, #0d0508 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/1280px-Alhambra,_Granada_(7076748527).jpg\"), linear-gradient(175deg, #240c14 0%, #0d0508 100%)"},
+    {"id": "mosque_cordoba", "name": "🕌 جامع قرطبة (الأندلس)", "region": "maghreb", "bright": false, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Mosque_Cordoba.jpg/330px-Mosque_Cordoba.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Mosque_Cordoba.jpg/1280px-Mosque_Cordoba.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Mosque_of_Cordoba3.jpg/1280px-Mosque_of_Cordoba3.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/eb/Mosque_of_Cordoba3.jpg/330px-Mosque_of_Cordoba3.jpg", "wiki": "Mosque–Cathedral_of_Córdoba", "grad": "linear-gradient(155deg, #26140c 0%, #0e0704 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Mosque_Cordoba.jpg/1280px-Mosque_Cordoba.jpg\"), linear-gradient(175deg, #26140c 0%, #0e0704 100%)"},
+    {"id": "mosque_istanbul", "name": "🇹🇷 الجامع الأزرق (إسطنبول)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Sultan_Ahmed_Mosque.jpg/330px-Sultan_Ahmed_Mosque.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Sultan_Ahmed_Mosque.jpg/1280px-Sultan_Ahmed_Mosque.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/1/1e/Sultan_Ahmed_Mosque.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/1/1e/Sultan_Ahmed_Mosque.jpg", "wiki": "Blue_Mosque,_Istanbul", "grad": "linear-gradient(155deg, #071d29 0%, #030d12 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Sultan_Ahmed_Mosque.jpg/1280px-Sultan_Ahmed_Mosque.jpg\"), linear-gradient(175deg, #071d29 0%, #030d12 100%)"},
+    {"id": "mosque_suleymaniye", "name": "🇹🇷 السليمانية (إسطنبول)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d0/S%C3%BCleymaniye_Mosque_Istanbul.JPG/330px-S%C3%BCleymaniye_Mosque_Istanbul.JPG", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d0/S%C3%BCleymaniye_Mosque_Istanbul.JPG/1280px-S%C3%BCleymaniye_Mosque_Istanbul.JPG", "fallback": "https://upload.wikimedia.org/wikipedia/commons/d/d0/S%C3%BCleymaniye_Mosque_Istanbul.JPG", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/d/d0/S%C3%BCleymaniye_Mosque_Istanbul.JPG", "wiki": "Süleymaniye_Mosque", "grad": "linear-gradient(155deg, #0e1c29 0%, #050b12 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/d/d0/S%C3%BCleymaniye_Mosque_Istanbul.JPG/1280px-S%C3%BCleymaniye_Mosque_Istanbul.JPG\"), linear-gradient(175deg, #0e1c29 0%, #050b12 100%)"},
+    {"id": "mosque_hagiasophia", "name": "🇹🇷 آيا صوفيا (إسطنبول)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/330px-Hagia_Sophia_Mars_2013.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/1280px-Hagia_Sophia_Mars_2013.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/49/Hagia_Sophia_09.JPG/1280px-Hagia_Sophia_09.JPG", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/49/Hagia_Sophia_09.JPG/330px-Hagia_Sophia_09.JPG", "wiki": "Hagia_Sophia", "grad": "linear-gradient(155deg, #241712 0%, #0e0907 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/Hagia_Sophia_Mars_2013.jpg/1280px-Hagia_Sophia_Mars_2013.jpg\"), linear-gradient(175deg, #241712 0%, #0e0907 100%)"},
+    {"id": "mosque_samarkand", "name": "🇺🇿 قباب سمرقند (ريجستان)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/RegistanSquare_Samarkand.jpg/330px-RegistanSquare_Samarkand.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/RegistanSquare_Samarkand.jpg/1280px-RegistanSquare_Samarkand.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/8/8c/RegistanSquare_Samarkand.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/8/8c/RegistanSquare_Samarkand.jpg", "wiki": "Registan", "grad": "linear-gradient(155deg, #081430 0%, #040918 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/RegistanSquare_Samarkand.jpg/1280px-RegistanSquare_Samarkand.jpg\"), linear-gradient(175deg, #081430 0%, #040918 100%)"},
+    {"id": "mosque_bukhara", "name": "🇺🇿 مئذنة بخارى (كاليان)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ae/Kalyan_minaret_in_Bukhara.jpg/330px-Kalyan_minaret_in_Bukhara.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ae/Kalyan_minaret_in_Bukhara.jpg/1280px-Kalyan_minaret_in_Bukhara.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Kalyan_minaret_in_Bukhara.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Kalyan_minaret_in_Bukhara.jpg", "wiki": "Po-i-Kalyan", "grad": "linear-gradient(155deg, #1c1610 0%, #0b0806 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ae/Kalyan_minaret_in_Bukhara.jpg/1280px-Kalyan_minaret_in_Bukhara.jpg\"), linear-gradient(175deg, #1c1610 0%, #0b0806 100%)"},
+    {"id": "mosque_faisal", "name": "🇵🇰 مسجد فيصل (إسلام آباد)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/King_Faisal_Mosque.jpg/330px-King_Faisal_Mosque.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/King_Faisal_Mosque.jpg/1280px-King_Faisal_Mosque.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/Ali_Mujtaba_WLM2016_FAISAL_MOSQUE_L06.jpg/1280px-Ali_Mujtaba_WLM2016_FAISAL_MOSQUE_L06.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/Ali_Mujtaba_WLM2016_FAISAL_MOSQUE_L06.jpg/330px-Ali_Mujtaba_WLM2016_FAISAL_MOSQUE_L06.jpg", "wiki": "Faisal_Mosque", "grad": "linear-gradient(155deg, #0d1f26 0%, #050d10 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/King_Faisal_Mosque.jpg/1280px-King_Faisal_Mosque.jpg\"), linear-gradient(175deg, #0d1f26 0%, #050d10 100%)"},
+    {"id": "mosque_badshahi", "name": "🇵🇰 مسجد بادشاهي (لاهور)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/dc/BADSHAHI_MOSQUE_LAHORE.jpg/330px-BADSHAHI_MOSQUE_LAHORE.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/dc/BADSHAHI_MOSQUE_LAHORE.jpg/1280px-BADSHAHI_MOSQUE_LAHORE.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/db/Badshahi_Mosque_(Lahore).jpg/1280px-Badshahi_Mosque_(Lahore).jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/db/Badshahi_Mosque_(Lahore).jpg/330px-Badshahi_Mosque_(Lahore).jpg", "wiki": "Badshahi_Mosque", "grad": "linear-gradient(155deg, #2b120e 0%, #110705 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/d/dc/BADSHAHI_MOSQUE_LAHORE.jpg/1280px-BADSHAHI_MOSQUE_LAHORE.jpg\"), linear-gradient(175deg, #2b120e 0%, #110705 100%)"},
+    {"id": "mosque_jamamasjid", "name": "🇮🇳 الجامع الكبير (دلهي)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/77/Jama_Masjid,_Delhi.jpg/330px-Jama_Masjid,_Delhi.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/77/Jama_Masjid,_Delhi.jpg/1280px-Jama_Masjid,_Delhi.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/ff/Jama_Masjid_Delhi.JPG/1280px-Jama_Masjid_Delhi.JPG", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/ff/Jama_Masjid_Delhi.JPG/330px-Jama_Masjid_Delhi.JPG", "wiki": "Jama_Masjid,_Delhi", "grad": "linear-gradient(155deg, #29140e 0%, #100705 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/7/77/Jama_Masjid,_Delhi.jpg/1280px-Jama_Masjid,_Delhi.jpg\"), linear-gradient(175deg, #29140e 0%, #100705 100%)"},
+    {"id": "mosque_tajmahal", "name": "🇮🇳 تاج محل (أغرا)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Taj_Mahal,_Agra,_India_edit3.jpg/330px-Taj_Mahal,_Agra,_India_edit3.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Taj_Mahal,_Agra,_India_edit3.jpg/1280px-Taj_Mahal,_Agra,_India_edit3.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/b/bd/Taj_Mahal,_Agra,_India_edit3.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/b/bd/Taj_Mahal,_Agra,_India_edit3.jpg", "wiki": "Taj_Mahal", "grad": "linear-gradient(155deg, #141f2b 0%, #080d12 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Taj_Mahal,_Agra,_India_edit3.jpg/1280px-Taj_Mahal,_Agra,_India_edit3.jpg\"), linear-gradient(175deg, #141f2b 0%, #080d12 100%)"},
+    {"id": "mosque_putra", "name": "🇲🇾 مسجد بوترا (ماليزيا)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Putra_Mosque_Putrajaya.jpg/330px-Putra_Mosque_Putrajaya.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Putra_Mosque_Putrajaya.jpg/1280px-Putra_Mosque_Putrajaya.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Putrajaya_-_Putra_Mosque.jpg/1280px-Putrajaya_-_Putra_Mosque.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Putrajaya_-_Putra_Mosque.jpg/330px-Putrajaya_-_Putra_Mosque.jpg", "wiki": "Putra_Mosque", "grad": "linear-gradient(155deg, #26121c 0%, #0e070b 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Putra_Mosque_Putrajaya.jpg/1280px-Putra_Mosque_Putrajaya.jpg\"), linear-gradient(175deg, #26121c 0%, #0e070b 100%)"},
+    {"id": "mosque_brunei", "name": "🇧🇳 جامع بروناي الذهبي", "region": "world", "bright": false, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Omar_Ali_Saifuddien_Mosque_Brunei.jpg/330px-Omar_Ali_Saifuddien_Mosque_Brunei.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Omar_Ali_Saifuddien_Mosque_Brunei.jpg/1280px-Omar_Ali_Saifuddien_Mosque_Brunei.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Omar_Ali_Saifuddien_Mosque,_Brunei_(50599321316).jpg/1280px-Omar_Ali_Saifuddien_Mosque,_Brunei_(50599321316).jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Omar_Ali_Saifuddien_Mosque,_Brunei_(50599321316).jpg/330px-Omar_Ali_Saifuddien_Mosque,_Brunei_(50599321316).jpg", "wiki": "Omar_Ali_Saifuddien_Mosque", "grad": "linear-gradient(155deg, #091826 0%, #030910 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/1/1a/Omar_Ali_Saifuddien_Mosque_Brunei.jpg/1280px-Omar_Ali_Saifuddien_Mosque_Brunei.jpg\"), linear-gradient(175deg, #091826 0%, #030910 100%)"},
+    {"id": "mosque_isfahan", "name": "🇮🇷 جامع أصفهان الأزرق", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/52/Shah_Mosque_Isfahan.jpg/330px-Shah_Mosque_Isfahan.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/52/Shah_Mosque_Isfahan.jpg/1280px-Shah_Mosque_Isfahan.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/5/52/Shah_Mosque_Isfahan.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/5/52/Shah_Mosque_Isfahan.jpg", "wiki": "Shah_Mosque", "grad": "linear-gradient(155deg, #091c33 0%, #040b17 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/5/52/Shah_Mosque_Isfahan.jpg/1280px-Shah_Mosque_Isfahan.jpg\"), linear-gradient(175deg, #091c33 0%, #040b17 100%)"},
+    {"id": "mosque_djenne", "name": "🇲🇱 جامع جيني الكبير (مالي)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Great_Mosque_of_Djenn%C3%A9_1.jpg/330px-Great_Mosque_of_Djenn%C3%A9_1.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Great_Mosque_of_Djenn%C3%A9_1.jpg/1280px-Great_Mosque_of_Djenn%C3%A9_1.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/75/Djenne_great_mud_mosque.jpg/1280px-Djenne_great_mud_mosque.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/75/Djenne_great_mud_mosque.jpg/330px-Djenne_great_mud_mosque.jpg", "wiki": "Great_Mosque_of_Djenné", "grad": "linear-gradient(155deg, #261a0e 0%, #0e0a05 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Great_Mosque_of_Djenn%C3%A9_1.jpg/1280px-Great_Mosque_of_Djenn%C3%A9_1.jpg\"), linear-gradient(175deg, #261a0e 0%, #0e0a05 100%)"},
+    {"id": "mosque_sarajevo", "name": "🇧🇦 غازي خسرو بك (البوسنة)", "region": "world", "bright": true, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5d/Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg/330px-Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5d/Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg/1280px-Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg", "wiki": "Gazi_Husrev-beg_Mosque", "grad": "linear-gradient(155deg, #101d1c 0%, #060c0b 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/5/5d/Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg/1280px-Gazi_Husrev-beg's_Mosque_IMG_9523_sarajevo.jpg\"), linear-gradient(175deg, #101d1c 0%, #060c0b 100%)"},
+    {"id": "mosque_quran", "name": "📖 المصحف الشريف", "region": "world", "bright": false, "thumb": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/330px-Holy_Quran.jpg", "hd": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/1280px-Holy_Quran.jpg", "fallback": "https://upload.wikimedia.org/wikipedia/commons/a/ad/Holy_Quran.jpg", "fbThumb": "https://upload.wikimedia.org/wikipedia/commons/a/ad/Holy_Quran.jpg", "wiki": "Quran", "grad": "linear-gradient(155deg, #1b140b 0%, #090704 100%)", "css": "url(\"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/1280px-Holy_Quran.jpg\"), linear-gradient(175deg, #1b140b 0%, #090704 100%)"}
   ];
+
+  const _v133HdLoaded = {};
+  const _v136HealCacheKey = 'younis_v136_bg_heal_v1';
+  let _v136HealCache = {};
+  try { _v136HealCache = JSON.parse(localStorage.getItem(_v136HealCacheKey) || '{}') || {}; } catch {}
+  let _v133BgReqSeq = 0;
+
+  async function resolveWikiBgFallback(wikiTitle) {
+    if (!wikiTitle) return null;
+    if (_v136HealCache[wikiTitle]) return _v136HealCache[wikiTitle];
+    try {
+      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`);
+      if (!r.ok) return null;
+      const d = await r.json();
+      const thumb = (d && d.thumbnail && d.thumbnail.source) || '';
+      const hd = (d && d.originalimage && d.originalimage.source) || thumb;
+      if (hd) {
+        const pair = { thumb: thumb || hd, hd };
+        _v136HealCache[wikiTitle] = pair;
+        try { localStorage.setItem(_v136HealCacheKey, JSON.stringify(_v136HealCache)); } catch {}
+        return pair;
+      }
+    } catch {}
+    return null;
+  }
+  window.v136HealBgThumbImg = async function(imgEl, bgId) {
+    if (!imgEl) return;
+    const step = parseInt(imgEl.dataset.v136Step || '0', 10);
+    const bp = V10_BACKGROUNDS.find(x => x.id === bgId);
+    if (!bp) { imgEl.style.display = 'none'; return; }
+    if (step === 0 && bp.fbThumb && imgEl.src !== bp.fbThumb) {
+      imgEl.dataset.v136Step = '1';
+      imgEl.src = bp.fbThumb;
+      return;
+    }
+    if (step <= 1 && bp.wiki) {
+      imgEl.dataset.v136Step = '2';
+      const healed = await resolveWikiBgFallback(bp.wiki);
+      if (healed && healed.thumb) {
+        imgEl.src = healed.thumb;
+        return;
+      }
+    }
+    imgEl.style.display = 'none';
+  };
 
   function applyV10BackdropAndGlass() {
     const bgLayer = document.getElementById('v10BgLayer'), dimLayer = document.getElementById('v10BgDim');
     const bgId = localStorage.getItem('younis_v10_bg_id') || 'theme', customImg = localStorage.getItem('younis_v10_bg_custom') || '';
-    const dimPct = parseInt(localStorage.getItem('younis_v10_dim') || '35', 10), blurPx = parseInt(localStorage.getItem('younis_v10_blur') || '14', 10);
+    const userTouchedDim = localStorage.getItem('younis_v10_dim_touched') === '1';
+    let dimPct = parseInt(localStorage.getItem('younis_v10_dim') || '38', 10);
+    const blurPx = parseInt(localStorage.getItem('younis_v10_blur') || '14', 10);
     document.documentElement.style.setProperty('--v10-glass-blur', blurPx + 'px');
-    if (dimLayer) dimLayer.style.opacity = (bgId === 'theme') ? '0' : String(dimPct / 100);
+
+    const bp = V10_BACKGROUNDS.find(x => x.id === bgId);
+    const isBright = !!(bp && bp.bright);
+    document.body.classList.toggle('v133-bright-bg', !!(bgId !== 'theme' && isBright));
+    if (bgId !== 'theme' && isBright && !userTouchedDim && dimPct < 46) {
+      dimPct = 46;
+    }
+    if (dimLayer) dimLayer.style.opacity = (bgId === 'theme') ? '0' : String(Math.max(0, Math.min(0.85, dimPct / 100)));
+
     if (bgLayer) {
-      if (bgId === 'custom' && customImg) { bgLayer.style.display = 'block'; bgLayer.style.backgroundImage = `url("${customImg}")`; document.body.classList.add('v10-has-bg'); }
-      else {
-        const bp = V10_BACKGROUNDS.find(x => x.id === bgId);
-        if (bp && bp.css) { bgLayer.style.display = 'block'; bgLayer.style.backgroundImage = bp.css; document.body.classList.add('v10-has-bg'); }
-        else { bgLayer.style.display = 'none'; bgLayer.style.backgroundImage = ''; document.body.classList.remove('v10-has-bg'); }
+      if (bgId === 'custom' && customImg) {
+        bgLayer.style.display = 'block';
+        bgLayer.style.backgroundImage = `url("${customImg}")`;
+        document.body.classList.add('v10-has-bg');
+      } else if (bp && (bp.hd || bp.css)) {
+        bgLayer.style.display = 'block';
+        document.body.classList.add('v10-has-bg');
+        const healedCached = bp.wiki ? _v136HealCache[bp.wiki] : null;
+        const cachedUrl = _v133HdLoaded[bp.id] || (healedCached && healedCached.hd);
+        if (cachedUrl) {
+          bgLayer.style.backgroundImage = `url("${cachedUrl}")`;
+        } else {
+          if (bp.thumb) bgLayer.style.backgroundImage = `url("${bp.thumb}"), ${bp.grad || 'linear-gradient(175deg,#071614,#020807)'}`;
+          else bgLayer.style.backgroundImage = bp.css;
+          const seq = ++_v133BgReqSeq;
+          const paintIfCurrent = (url) => {
+            _v133HdLoaded[bp.id] = url;
+            if (seq === _v133BgReqSeq && (localStorage.getItem('younis_v10_bg_id') || 'theme') === bp.id) {
+              bgLayer.style.backgroundImage = `url("${url}")`;
+            }
+          };
+          const tryUrls = [bp.hd, bp.fallback].filter(Boolean);
+          let uIdx = 0;
+          const attemptNext = async () => {
+            if (uIdx < tryUrls.length) {
+              const u = tryUrls[uIdx++];
+              const img = new Image();
+              img.onload = () => paintIfCurrent(u);
+              img.onerror = () => attemptNext();
+              img.src = u;
+            } else if (bp.wiki) {
+              const healed = await resolveWikiBgFallback(bp.wiki);
+              if (healed && healed.hd) paintIfCurrent(healed.hd);
+            }
+          };
+          attemptNext();
+        }
+      } else {
+        bgLayer.style.display = 'none';
+        bgLayer.style.backgroundImage = '';
+        document.body.classList.remove('v10-has-bg');
+        document.body.classList.remove('v133-bright-bg');
       }
     }
+    const rstBtn = document.getElementById('v10ResetBgBtn');
+    if (rstBtn) rstBtn.classList.toggle('btn-primary', bgId === 'theme');
     const dv = document.getElementById('v10DimVal'); if (dv) dv.textContent = dimPct + '%';
     const bv = document.getElementById('v10BlurVal'); if (bv) bv.textContent = blurPx + 'px';
     const ds = document.getElementById('v10DimSlider'); if (ds) ds.value = String(dimPct);
@@ -13288,7 +13555,46 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const presetsEl = document.getElementById('v10BgPresets');
     if (presetsEl && !presetsEl.dataset.wired) {
       presetsEl.dataset.wired = '1';
-      presetsEl.innerHTML = V10_BACKGROUNDS.map(b => `<button type="button" class="btn btn-sm" data-v10-bg="${b.id}">${b.name}</button>`).join('');
+      const REGIONS = [
+        { id: 'all', label: '🌍 الكل (36)' },
+        { id: 'haramain', label: '🕌 الحرمين والقدس' },
+        { id: 'egypt_levant', label: '🇪🇬 مصر والشام والعراق' },
+        { id: 'gulf_yemen', label: '🌴 الخليج واليمن' },
+        { id: 'maghreb', label: '🇲🇦 المغرب والأندلس' },
+        { id: 'world', label: '🌐 العالم الإسلامي' }
+      ];
+      let activeReg = 'all';
+
+      let tabsBar = document.getElementById('v136BgRegionTabs');
+      if (!tabsBar) {
+        tabsBar = document.createElement('div');
+        tabsBar.id = 'v136BgRegionTabs';
+        tabsBar.className = 'v136-bg-region-tabs';
+        presetsEl.parentElement.insertBefore(tabsBar, presetsEl);
+      }
+
+      const renderGallery = () => {
+        const curBg = localStorage.getItem('younis_v10_bg_id') || 'theme';
+        tabsBar.innerHTML = REGIONS.map(r => `<button type="button" class="v136-reg-chip ${activeReg === r.id ? 'active' : ''}" data-bg-reg="${r.id}">${r.label}</button>`).join('');
+        tabsBar.querySelectorAll('[data-bg-reg]').forEach(rb => {
+          rb.onclick = () => { activeReg = rb.getAttribute('data-bg-reg'); renderGallery(); };
+        });
+
+        const items = V10_BACKGROUNDS.filter(b => b.id !== 'theme' && (activeReg === 'all' || b.region === activeReg));
+        presetsEl.innerHTML = items.map(b => {
+          const healed = b.wiki && _v136HealCache[b.wiki];
+          const srcUrl = (healed && healed.thumb) || b.thumb;
+          return `
+            <button type="button" class="v132-photo-preset ${curBg === b.id ? 'btn-primary' : ''}" data-v10-bg="${b.id}" style="background:${b.grad || 'var(--v13-surface-2)'};">
+              <img class="v133-preset-img" src="${srcUrl}" loading="lazy" alt="" referrerpolicy="no-referrer" onerror="window.v136HealBgThumbImg && window.v136HealBgThumbImg(this,'${b.id}')" />
+              <span class="v133-preset-scrim"></span>
+              <span class="v133-preset-lbl">${b.name}</span>
+            </button>
+          `;
+        }).join('');
+      };
+
+      renderGallery();
       presetsEl.addEventListener('click', e => {
         const btn = e.target.closest('[data-v10-bg]'); if (!btn) return;
         localStorage.setItem('younis_v10_bg_id', btn.getAttribute('data-v10-bg'));
@@ -13451,12 +13757,26 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     if (!area || area.dataset.wired) return;
     area.dataset.wired = '1';
     let sx = 0, lastTap = 0;
-    area.addEventListener('touchstart', e => { if (!e.target.closest('button, input')) sx = e.touches[0].clientX; }, { passive: true });
+    area.addEventListener('touchstart', e => {
+      if (!e.target.closest('button, input, select, .v139-car-map-panel, .leaflet-container')) sx = e.touches[0].clientX;
+      else sx = 0;
+    }, { passive: true });
     area.addEventListener('touchend', e => {
-      if (e.target.closest('button, input')) return;
+      if (!sx || e.target.closest('button, input, select, .v139-car-map-panel, .leaflet-container')) return;
       const dx = e.changedTouches[0].clientX - sx;
-      if (Math.abs(dx) > 65) { if (typeof stepChannel === 'function') stepChannel(dx > 0 ? 1 : -1); else { const b = document.getElementById(dx > 0 ? 'carNextBtn' : 'carPrevBtn'); if (b) b.click(); } return; }
-      const now = Date.now(); if (now - lastTap < 320) { if (typeof togglePlayPause === 'function') togglePlayPause(); lastTap = 0; } else lastTap = now;
+      if (Math.abs(dx) > 65) {
+        const goNext = dx > 0;
+        if (typeof stepChannel === 'function') stepChannel(goNext ? 1 : -1);
+        else { const b = document.getElementById(goNext ? 'carNextBtn' : 'carPrevBtn'); if (b) b.click(); }
+        if (typeof window.v139ShowCarGestureHud === 'function') window.v139ShowCarGestureHud(goNext ? '⏭ القناة التالية' : '⏮ القناة السابقة');
+        return;
+      }
+      const now = Date.now();
+      if (now - lastTap < 320) {
+        if (typeof togglePlayPause === 'function') togglePlayPause();
+        if (typeof window.v139ShowCarGestureHud === 'function') window.v139ShowCarGestureHud(state.isPlaying ? '⏸ إيقاف مؤقت' : '▶ تشغيل');
+        lastTap = 0;
+      } else lastTap = now;
     }, { passive: true });
   }
 
@@ -13570,7 +13890,8 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     // Never darken the 22 default themes unless user explicitly chose a background or dragged Dimming!
     const userTouchedDim = localStorage.getItem('younis_v10_dim_touched') === '1';
     if (dimLayer) {
-      const effDim = (bgId === 'theme' && !userTouchedDim) ? 0 : Math.max(0, Math.min(0.85, dimPct / 100));
+      const effPct = (bgId !== 'theme' && !userTouchedDim && document.body.classList.contains('v133-bright-bg') && dimPct < 46) ? 46 : dimPct;
+      const effDim = (bgId === 'theme' && !userTouchedDim) ? 0 : Math.max(0, Math.min(0.85, effPct / 100));
       dimLayer.style.opacity = String(effDim);
     }
     // Ensure body.v10-has-bg toggles cleanly so body::before doesn't cover chosen backdrop
@@ -14743,13 +15064,12 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         <button type="button" class="btn btn-sm" id="v104FriSalawatBtn">🤍 صلّيت على النبي ﷺ (${salCount})</button>
       </div>`;
 
-    const heroPrayer = homeEl.querySelector('.v8-hero-prayer');
-    if (heroPrayer && window.innerWidth <= 960) {
-      heroPrayer.insertAdjacentElement('afterend', card);
+    card.classList.add('v137-friday-card');
+    const bentoGrid = homeEl.querySelector('.v133-bento-grid, .v13-home-grid');
+    if (bentoGrid && bentoGrid.parentElement === homeEl) {
+      homeEl.insertBefore(card, bentoGrid);
     } else {
-      const lastPlayed = document.getElementById('v98HomeLastPlayedCard');
-      if (lastPlayed && lastPlayed.parentElement === homeEl) lastPlayed.insertAdjacentElement('afterend', card);
-      else homeEl.insertBefore(card, homeEl.firstChild);
+      homeEl.insertBefore(card, homeEl.firstChild);
     }
     const fClose = document.getElementById('v112FriCloseBtn');
     if (fClose) fClose.onclick = () => {
@@ -14855,6 +15175,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     window.v8RenderHomeView = function() { origH4(); injectHomeFridayCard(); };
   }
 
+  window.v104InjectHomeFridayCard = injectHomeFridayCard;
   function bootV104() {
     injectHomeFridayCard();
     triggerFridayNotificationOnceToday();
@@ -14866,7 +15187,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
 /* ===== MODULE: v11.0-grid-view-heritage-filters-accordions.js ===== */
 (function initV11ProExperience() {
-  const HERITAGE_SERIES = [{"id": "her_science_faith", "name": "العلم والإيمان — د. مصطفى محمود", "cat": "علم وفكر", "badge": "أشهر الحلقات", "grad": "linear-gradient(135deg,#0f4c5c,#1b263b)", "icon": "🔭", "archiveIds": ["nordarby_20161221", "nordarby_20161222"], "img": "https://archive.org/services/img/nordarby_20161221"}, {"id": "her_alf_leila", "name": "ألف ليلة وليلة (الإذاعة المصرية)", "cat": "تراث إذاعي", "badge": "زوزو نبيل", "grad": "linear-gradient(135deg,#5b2333,#2c1654)", "icon": "🌙", "archiveIds": ["samir_cat0304_yahoo_20160307_1554", "10-2022_20220429_1327", "20220415_20220415_0133"], "img": "https://archive.org/services/img/samir_cat0304_yahoo_20160307_1554"}, {"id": "her_saa_lealbak", "name": "ساعة لقلبك (البرنامج العام)", "cat": "كوميديا زمان", "badge": "تراث القاهرة", "grad": "linear-gradient(135deg,#9a3412,#78350f)", "icon": "🎭", "archiveIds": ["LaughHour_Radio_Of_Cairo", "Zekrayat_Mar_18_2009"], "img": "https://archive.org/services/img/LaughHour_Radio_Of_Cairo"}, {"id": "her_radio_zaman", "name": "مسلسلات وبرامج راديو زمان", "cat": "دراما إذاعية", "badge": "نوستالجيا مصرية", "grad": "linear-gradient(135deg,#065f46,#1e293b)", "icon": "📻", "archiveIds": ["22._20211115", "11-12-2023_20231230"], "img": "https://archive.org/services/img/22._20211115"}, {"id": "her_ramadan_mem", "name": "ذكريات رمضانية إذاعية", "cat": "تراث رمضان", "badge": "البرنامج العام", "grad": "linear-gradient(135deg,#713f12,#064e3b)", "icon": "🏮", "archiveIds": ["ZekreyatRamdaneya_Sep_09_2009", "Zekrayat_Mar_18_2009"], "img": "https://archive.org/services/img/ZekreyatRamdaneya_Sep_09_2009"}, {"id": "her_audiobooks", "name": "موسوعة الكتب والمتون الصوتية", "cat": "كتب صوتية", "badge": "مكتبة ضخمة", "grad": "linear-gradient(135deg,#1e3a8a,#312e81)", "icon": "📚", "archiveIds": ["soundbooks01", "sawt-other-books"], "img": "https://archive.org/services/img/soundbooks01"}, {"id": "her_kalila", "name": "كليلة ودمنة (كتاب صوتي كامل)", "cat": "أدب وحكمة", "badge": "كتاب مسموع", "grad": "linear-gradient(135deg,#14532d,#365314)", "icon": "🦁", "archiveIds": ["kalilawadimna_2608_librivox"], "img": "https://archive.org/services/img/kalilawadimna_2608_librivox"}, {"id": "her_mawraa", "name": "ما وراء الطبيعة — أحمد خالد توفيق", "cat": "روايات صوتية", "badge": "بودكاست وروايات", "grad": "linear-gradient(135deg,#3b0764,#111827)", "icon": "🕯️", "itunesSearch": "ما وراء الطبيعة احمد خالد توفيق", "img": ""}, {"id": "her_daheeh", "name": "الدحيح وعلوم مبسّطة", "cat": "ثقافة ومعرفة", "badge": "بودكاست عربي", "grad": "linear-gradient(135deg,#1e293b,#0f766e)", "icon": "🧠", "itunesSearch": "الدحيح", "img": ""}, {"id": "her_aqlia", "name": "بودكاست عقلية وتطوير الذات", "cat": "وعي وتطوير", "badge": "حلقات ملهمة", "grad": "linear-gradient(135deg,#0f172a,#334155)", "icon": "💡", "itunesSearch": "عقلية", "img": ""}, {"id": "her_qadaya", "name": "أغرب القضايا والقصص الواقعية", "cat": "قصص وتحقيقات", "badge": "مشوّق", "grad": "linear-gradient(135deg,#450a0a,#1f2937)", "icon": "⚖️", "itunesSearch": "أغرب القضايا", "img": ""}, {"id": "her_waai", "name": "بودكاست وعي والرقائق", "cat": "ديني وتربوي", "badge": "تزكية النفس", "grad": "linear-gradient(135deg,#064e3b,#022c22)", "icon": "🌿", "itunesSearch": "بودكاست وعي", "img": ""}];
+  const HERITAGE_SERIES = [{"id": "her_science_faith", "name": "العلم والإيمان — د. مصطفى محمود", "cat": "علم وفكر", "badge": "أشهر الحلقات", "grad": "linear-gradient(135deg,#0f4c5c,#1b263b)", "icon": "🔭", "archiveIds": ["nordarby_20161221", "nordarby_20161222"], "img": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Dr_mustafa.jpg"}, {"id": "her_alf_leila", "name": "ألف ليلة وليلة (الإذاعة المصرية)", "cat": "تراث إذاعي", "badge": "زوزو نبيل", "grad": "linear-gradient(135deg,#5b2333,#2c1654)", "icon": "🌙", "archiveIds": ["samir_cat0304_yahoo_20160307_1554", "10-2022_20220429_1327", "20220415_20220415_0133"], "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/500px-Alhambra,_Granada_(7076748527).jpg"}, {"id": "her_saa_lealbak", "name": "ساعة لقلبك (البرنامج العام)", "cat": "كوميديا زمان", "badge": "تراث القاهرة", "grad": "linear-gradient(135deg,#9a3412,#78350f)", "icon": "🎭", "archiveIds": ["LaughHour_Radio_Of_Cairo", "Zekrayat_Mar_18_2009"], "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%239a3412%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23431407%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%AD%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B3%D8%A7%D8%B9%D8%A9%20%D9%84%D9%82%D9%84%D8%A8%D9%83%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fde047%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%83%D9%88%D9%85%D9%8A%D8%AF%D9%8A%D8%A7%20%D8%B2%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "her_radio_zaman", "name": "مسلسلات وبرامج راديو زمان", "cat": "دراما إذاعية", "badge": "نوستالجيا مصرية", "grad": "linear-gradient(135deg,#065f46,#1e293b)", "icon": "📻", "archiveIds": ["22._20211115", "11-12-2023_20231230"], "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23065f46%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23022c22%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%236ee7b7%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%236ee7b7%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%236ee7b7%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%BB%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%20%D8%B2%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%236ee7b7%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AF%D8%B1%D8%A7%D9%85%D8%A7%20%D8%A5%D8%B0%D8%A7%D8%B9%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "her_ramadan_mem", "name": "ذكريات رمضانية إذاعية", "cat": "تراث رمضان", "badge": "البرنامج العام", "grad": "linear-gradient(135deg,#713f12,#064e3b)", "icon": "🏮", "archiveIds": ["ZekreyatRamdaneya_Sep_09_2009", "Zekrayat_Mar_18_2009"], "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg"}, {"id": "her_audiobooks", "name": "موسوعة الكتب والمتون الصوتية", "cat": "كتب صوتية", "badge": "مكتبة ضخمة", "grad": "linear-gradient(135deg,#1e3a8a,#312e81)", "icon": "📚", "archiveIds": ["soundbooks01", "sawt-other-books"], "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Mosque_Cordoba.jpg/500px-Mosque_Cordoba.jpg"}, {"id": "her_kalila", "name": "كليلة ودمنة (كتاب صوتي كامل)", "cat": "أدب وحكمة", "badge": "كتاب مسموع", "grad": "linear-gradient(135deg,#14532d,#365314)", "icon": "🦁", "archiveIds": ["kalilawadimna_2608_librivox"], "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/RegistanSquare_Samarkand.jpg/500px-RegistanSquare_Samarkand.jpg"}, {"id": "her_mawraa", "name": "ما وراء الطبيعة — أحمد خالد توفيق", "cat": "روايات صوتية", "badge": "بودكاست وروايات", "grad": "linear-gradient(135deg,#3b0764,#111827)", "icon": "🕯️", "itunesSearch": "ما وراء الطبيعة احمد خالد توفيق", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6c/Ahmed_Khaled_Tawfik.jpg/500px-Ahmed_Khaled_Tawfik.jpg"}, {"id": "her_daheeh", "name": "الدحيح وعلوم مبسّطة", "cat": "ثقافة ومعرفة", "badge": "بودكاست عربي", "grad": "linear-gradient(135deg,#1e293b,#0f766e)", "icon": "🧠", "itunesSearch": "الدحيح", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23064e3b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%232dd4bf%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%232dd4bf%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%232dd4bf%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%A7%A0%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D8%AF%D8%AD%D9%8A%D8%AD%20%D9%88%D8%B9%D9%84%D9%88%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%232dd4bf%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%85%D8%B9%D8%B1%D9%81%D8%A9%20%D9%85%D8%A8%D8%B3%D9%91%D8%B7%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "her_aqlia", "name": "بودكاست عقلية وتطوير الذات", "cat": "وعي وتطوير", "badge": "حلقات ملهمة", "grad": "linear-gradient(135deg,#0f172a,#334155)", "icon": "💡", "itunesSearch": "عقلية", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23312e81%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23a78bfa%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23a78bfa%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23a78bfa%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%92%A1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D8%B9%D9%82%D9%84%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23a78bfa%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B7%D9%88%D9%8A%D8%B1%20%D8%A7%D9%84%D8%B0%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "her_qadaya", "name": "أغرب القضايا والقصص الواقعية", "cat": "قصص وتحقيقات", "badge": "مشوّق", "grad": "linear-gradient(135deg,#450a0a,#1f2937)", "icon": "⚖️", "itunesSearch": "أغرب القضايا", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23450a0a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23111827%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23f87171%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23f87171%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23f87171%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%E2%9A%96%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D8%BA%D8%B1%D8%A8%20%D8%A7%D9%84%D9%82%D8%B6%D8%A7%D9%8A%D8%A7%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23f87171%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%82%D8%B5%D8%B5%20%D9%88%D8%AA%D8%AD%D9%82%D9%8A%D9%82%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "her_waai", "name": "بودكاست وعي والرقائق", "cat": "ديني وتربوي", "badge": "تزكية النفس", "grad": "linear-gradient(135deg,#064e3b,#022c22)", "icon": "🌿", "itunesSearch": "بودكاست وعي", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2360a5fa%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2360a5fa%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%92%A1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D9%88%D8%B9%D9%8A%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2360a5fa%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B2%D9%83%D9%8A%D8%A9%20%D8%A7%D9%84%D9%86%D9%81%D8%B3%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}];
   const STATION_VISUAL_BADGES = {"cairo": {"bg": "linear-gradient(135deg,#047857,#064e3b)", "abbr": "القرآن • القاهرة", "freq": "98.2 FM", "icon": "🕌"}, "saudi": {"bg": "linear-gradient(135deg,#065f46,#0f766e)", "abbr": "القرآن • السعودية", "freq": "100.0 FM", "icon": "🕋"}, "nogoum-fm": {"bg": "linear-gradient(135deg,#1d4ed8,#1e3a8a)", "abbr": "نجوم FM", "freq": "100.6", "icon": "⭐"}, "nile-fm": {"bg": "linear-gradient(135deg,#0369a1,#0c4a6e)", "abbr": "Nile FM", "freq": "104.2", "icon": "🌊"}, "radio-9090": {"bg": "linear-gradient(135deg,#b91c1c,#7f1d1d)", "abbr": "الراديو 9090", "freq": "90.90", "icon": "📻"}, "mega-fm": {"bg": "linear-gradient(135deg,#d97706,#9a3412)", "abbr": "Mega FM", "freq": "92.7", "icon": "🔥"}, "nagham-fm": {"bg": "linear-gradient(135deg,#7c3aed,#4c1d95)", "abbr": "نغم FM", "freq": "105.3", "icon": "🎵"}, "sha3by-fm": {"bg": "linear-gradient(135deg,#dc2626,#991b1b)", "abbr": "شعبي FM", "freq": "95.0", "icon": "🥁"}, "umm-kulthum": {"bg": "linear-gradient(135deg,#78350f,#451a03)", "abbr": "أم كلثوم", "freq": "طرب أصيل", "icon": "🎤"}, "rotana-fm": {"bg": "linear-gradient(135deg,#15803d,#14532d)", "abbr": "روتانا FM", "freq": "السعودية", "icon": "🎶"}, "mbc-fm": {"bg": "linear-gradient(135deg,#be123c,#881337)", "abbr": "MBC FM", "freq": "السعودية", "icon": "🎙️"}, "panorama-fm": {"bg": "linear-gradient(135deg,#4338ca,#1e1b4b)", "abbr": "Panorama", "freq": "FM", "icon": "🎧"}, "mix-fm-ksa": {"bg": "linear-gradient(135deg,#0f766e,#115e59)", "abbr": "Mix FM", "freq": "السعودية", "icon": "🎛️"}, "radio-masr": {"bg": "linear-gradient(135deg,#991b1b,#450a0a)", "abbr": "راديو مصر", "freq": "88.7 FM", "icon": "📰"}, "bbc-arabic": {"bg": "linear-gradient(135deg,#b91c1c,#450a0a)", "abbr": "BBC عربي", "freq": "أخبار", "icon": "🌍"}, "monte-carlo": {"bg": "linear-gradient(135deg,#dc2626,#7f1d1d)", "abbr": "MCD", "freq": "مونت كارلو", "icon": "📡"}, "skynews-arabia": {"bg": "linear-gradient(135deg,#1d4ed8,#b91c1c)", "abbr": "Sky News", "freq": "عربية", "icon": "📺"}, "aljazeera-audio": {"bg": "linear-gradient(135deg,#b45309,#78350f)", "abbr": "الجزيرة", "freq": "بث صوتي", "icon": "🌐"}, "al-arabiya-fm": {"bg": "linear-gradient(135deg,#6d28d9,#4c1d95)", "abbr": "العربية FM", "freq": "أخبار", "icon": "🗞️"}, "sawt-el-arab": {"bg": "linear-gradient(135deg,#065f46,#1e293b)", "abbr": "البرنامج العام", "freq": "مصر", "icon": "🏛️"}};
 
   // --------------------------------------------------------------------------
@@ -15286,7 +15607,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
 /* ===== MODULE: v11.1-sidebar-reorder-podcast-studio-island-theme-sync.js ===== */
 (function initV111PolishedSuite() {
-  const POD_CATALOG = [{"id": "ps_shaarawi", "cat": "religious", "name": "تفسير وخواطر الشعراوي", "sub": "الإمام محمد متولي الشعراوي", "badge": "لقاء الإيمان", "icon": "🕌", "grad": "linear-gradient(135deg,#047857,#064e3b)", "img": "https://archive.org/services/img/moharram1965_gmail_0707", "archiveIds": ["moharram1965_gmail_0707", "Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm"]}, {"id": "ps_shaarawi_short", "cat": "religious", "name": "الشيخ الشعراوي — دروس ومختارات", "sub": "خواطر إيمانية قصيرة", "badge": "صوتيات نادرة", "icon": "✨", "grad": "linear-gradient(135deg,#065f46,#0f766e)", "itunesSearch": "تفسير الشعراوي"}, {"id": "ps_kishk", "cat": "religious", "name": "خطب الشيخ عبد الحميد كشك", "sub": "فارس المنابر — مئات الخطب", "badge": "385 محاضرة", "icon": "🎙️", "grad": "linear-gradient(135deg,#9a3412,#7c2d12)", "img": "https://archive.org/services/img/Lectures-voice-abd-hamid-Kishk-mp3_koonoz_blogspot_com_3", "archiveIds": ["Lectures-voice-abd-hamid-Kishk-mp3_koonoz_blogspot_com_3", "Way2sona_20160402_2226"]}, {"id": "ps_waai", "cat": "religious", "name": "بودكاست وعي", "sub": "تزكية النفس والوعي الإسلامي", "badge": "تزكية النفس", "icon": "💡", "grad": "linear-gradient(135deg,#1d4ed8,#1e3a8a)", "rss": "https://anchor.fm/s/132c96c0/podcast/rss", "itunesQuery": "بودكاست وعي"}, {"id": "ps_qasas_quran", "cat": "religious", "name": "قصص القرآن والأنبياء", "sub": "الشيخ نبيل العوضي", "badge": "سلسلة كاملة", "icon": "📖", "grad": "linear-gradient(135deg,#b45309,#78350f)", "img": "https://archive.org/services/img/Nabil_Al_Awadi_Stories_Of_The_Prophets", "archiveIds": ["Nabil_Al_Awadi_Stories_Of_The_Prophets"]}, {"id": "ps_seerah_nabawiya", "cat": "religious", "name": "السيرة النبوية (راغب السرجاني)", "sub": "أحداث السيرة بالتفصيل", "badge": "سلسلة كاملة", "icon": "🌙", "grad": "linear-gradient(135deg,#0f766e,#115e59)", "img": "https://archive.org/services/img/040_20211108", "archiveIds": ["040_20211108", "sera_nabawia_dr_ragheb"]}, {"id": "ps_seerah_alaa", "cat": "religious", "name": "السيرة النبوية — م. علاء حامد", "sub": "شرح ميسّر وممتع للسيرة", "badge": "الأكثر استماعاً", "icon": "🕌", "grad": "linear-gradient(135deg,#0d9488,#134e4a)", "itunesSearch": "السيرة النبوية علاء حامد"}, {"id": "ps_amjad_samir", "cat": "religious", "name": "الشيخ أمجد سمير — بودكاست ودروس", "sub": "تزكية وتربية ومعاني إيمانية", "badge": "دروس مؤثرة", "icon": "🎙️", "grad": "linear-gradient(135deg,#334155,#0f172a)", "itunesSearch": "الشيخ أمجد سمير"}, {"id": "ps_hazem_shouman", "cat": "religious", "name": "قناة الشيخ حازم شومان", "sub": "رقائق ومواعظ للشباب", "badge": "محاضرات", "icon": "🔥", "grad": "linear-gradient(135deg,#991b1b,#450a0a)", "itunesSearch": "حازم شومان"}, {"id": "ps_alaa_hamed_ch", "cat": "religious", "name": "قناة الشيخ علاء حامد", "sub": "فقه وتفسير وبناء المسلم", "badge": "دروس علمية", "icon": "📘", "grad": "linear-gradient(135deg,#1e40af,#172554)", "itunesSearch": "علاء حامد"}, {"id": "ps_rare_tilawat", "cat": "religious", "name": "تلاوات نادرة وخاشعة", "sub": "مختارات من عمالقة القراء", "badge": "تشغيل فوري", "icon": "🎧", "grad": "linear-gradient(135deg,#047857,#022c22)", "curatedId": "pod-seerah-direct"}, {"id": "ps_qiraat_khashia", "cat": "religious", "name": "قراءات خاشعة للقلوب", "sub": "تلاوات هادئة للسكينة", "badge": "تلاوات مختارة", "icon": "🌿", "grad": "linear-gradient(135deg,#15803d,#14532d)", "itunesSearch": "تلاوات خاشعة"}, {"id": "ps_afasy_pod", "cat": "religious", "name": "الشيخ مشاري راشد العفاسي", "sub": "المصحف المرتل وتلاوات مختارة", "badge": "mp3quran", "icon": "🎙️", "grad": "linear-gradient(135deg,#0369a1,#0c4a6e)", "itunesSearch": "Mishary Rashid Alafasy"}, {"id": "ps_dosari_pod", "cat": "religious", "name": "الشيخ ياسر الدوسري", "sub": "تلاوات الحرم المكي الشريف", "badge": "الحرم المكي", "icon": "🕋", "grad": "linear-gradient(135deg,#0f766e,#042f2e)", "itunesSearch": "ياسر الدوسري"}, {"id": "ps_islam_sobhi", "cat": "religious", "name": "المصحف — إسلام صبحي", "sub": "تلاوات عذبة ومريحة", "badge": "تلاوات شابة", "icon": "🌙", "grad": "linear-gradient(135deg,#4338ca,#1e1b4b)", "itunesSearch": "إسلام صبحي"}, {"id": "ps_abdulrahman_mossad", "cat": "religious", "name": "الشيخ عبد الرحمن مسعد", "sub": "تلاوات هادئة وخاشعة", "badge": "سكينة", "icon": "✨", "grad": "linear-gradient(135deg,#0e7490,#164e63)", "itunesSearch": "Abdul Rahman Mossad"}, {"id": "ps_abdulbasit_pod", "cat": "religious", "name": "الشيخ عبد الباسط عبد الصمد", "sub": "صوت مكة — مجوّد ومرتل", "badge": "دولة التلاوة", "icon": "👑", "grad": "linear-gradient(135deg,#92400e,#451a03)", "itunesSearch": "Abdul Basit Abdus Samad"}, {"id": "ps_minshawi_pod", "cat": "religious", "name": "الشيخ محمد صديق المنشاوي", "sub": "المصحف المرتل والمجود", "badge": "دولة التلاوة", "icon": "👑", "grad": "linear-gradient(135deg,#065f46,#022c22)", "itunesSearch": "محمد صديق المنشاوي"}, {"id": "ps_husary_pod", "cat": "religious", "name": "المصحف المرتل — محمود خليل الحصري", "sub": "شيخ عموم المقارئ المصرية", "badge": "دولة التلاوة", "icon": "📖", "grad": "linear-gradient(135deg,#166534,#052e16)", "itunesSearch": "محمود خليل الحصري"}, {"id": "ps_refaat_pod", "cat": "religious", "name": "تلاوات الشيخ محمد رفعت النادرة", "sub": "قيثارة السماء — تسجيلات نادرة", "badge": "تراث نادر", "icon": "📻", "grad": "linear-gradient(135deg,#78350f,#451a03)", "itunesSearch": "الشيخ محمد رفعت"}, {"id": "ps_mustafa_ismail_pod", "cat": "religious", "name": "قرآن كريم — الشيخ مصطفى إسماعيل", "sub": "تلاوات المحافل النادرة", "badge": "دولة التلاوة", "icon": "🕌", "grad": "linear-gradient(135deg,#854d0e,#422006)", "itunesSearch": "الشيخ مصطفى إسماعيل"}, {"id": "ps_ajmi_pod", "cat": "religious", "name": "الشيخ أحمد بن علي العجمي", "sub": "تلاوات خاشعة كاملة", "badge": "المصحف الكامل", "icon": "🎧", "grad": "linear-gradient(135deg,#1e3a8a,#172554)", "itunesSearch": "أحمد العجمي قرآن"}, {"id": "ps_ghamdi_pod", "cat": "religious", "name": "الشيخ سعد الغامدي", "sub": "تلاوات متميزة وهادئة", "badge": "المصحف الكامل", "icon": "📖", "grad": "linear-gradient(135deg,#0f766e,#134e4a)", "itunesSearch": "سعد الغامدي قرآن"}, {"id": "ps_muaiqly_pod", "cat": "religious", "name": "الشيخ ماهر المعيقلي", "sub": "إمام المسجد الحرام", "badge": "الحرم المكي", "icon": "🕋", "grad": "linear-gradient(135deg,#047857,#064e3b)", "itunesSearch": "ماهر المعيقلي قرآن"}, {"id": "ps_quran_radios_pod", "cat": "religious", "name": "إذاعات القرآن الكريم المتنوعة", "sub": "برامج وتلاوات إذاعية مختارة", "badge": "إذاعة القرآن", "icon": "📻", "grad": "linear-gradient(135deg,#14532d,#052e16)", "itunesSearch": "إذاعة القرآن الكريم"}, {"id": "ps_alf_leila", "cat": "heritage", "name": "ألف ليلة وليلة (الإذاعة المصرية)", "sub": "زوزو نبيل — الحلقات الكاملة", "badge": "تراث القاهرة", "icon": "🪔", "grad": "linear-gradient(135deg,#b45309,#451a03)", "img": "https://archive.org/services/img/samir_cat0304_yahoo_20160307_1554", "archiveIds": ["samir_cat0304_yahoo_20160307_1554", "10-2022_20220429_1327"]}, {"id": "ps_saa_lealbak", "cat": "heritage", "name": "ساعة لقلبك (البرنامج العام)", "sub": "كوميديا الإذاعة المصرية الكلاسيكية", "badge": "الزمن الجميل", "icon": "🎭", "grad": "linear-gradient(135deg,#ca8a04,#713f12)", "img": "https://archive.org/services/img/LaughHour_Radio_Of_Cairo", "archiveIds": ["LaughHour_Radio_Of_Cairo"]}, {"id": "ps_radio_masr_gems", "cat": "heritage", "name": "روائع الراديو المصري", "sub": "كنوز وبرامج الإذاعة القديمة", "badge": "تراث مصر", "icon": "📻", "grad": "linear-gradient(135deg,#7c2d12,#431407)", "itunesSearch": "الراديو المصري"}, {"id": "ps_omar", "cat": "heritage", "name": "مسلسل وحكايات عمر الفاروق", "sub": "ملحمة تاريخية إذاعية", "badge": "تاريخ إسلامي", "icon": "⚔️", "grad": "linear-gradient(135deg,#92400e,#451a03)", "itunesSearch": "مسلسل عمر"}, {"id": "ps_radio_zaman", "cat": "heritage", "name": "مسلسلات وبرامج راديو زمان", "sub": "دراما إذاعية مصرية نادرة", "badge": "نوستالجيا", "icon": "📼", "grad": "linear-gradient(135deg,#475569,#1e293b)", "img": "https://archive.org/services/img/22._20211115", "archiveIds": ["22._20211115"]}, {"id": "ps_family_drama", "cat": "heritage", "name": "مسلسلات عائلية إذاعية", "sub": "سمر وحكايات الأسرة المصرية", "badge": "الإذاعة المصرية", "icon": "🏡", "grad": "linear-gradient(135deg,#0f766e,#115e59)", "img": "https://archive.org/services/img/Zekrayat_Mar_18_2009", "archiveIds": ["Zekrayat_Mar_18_2009"]}, {"id": "ps_old_series", "cat": "heritage", "name": "مسلسلات إذاعية مصرية نادرة", "sub": "سميحة أيوب وعمالقة الميكروفون", "badge": "مسلسلات كاملة", "icon": "🎬", "grad": "linear-gradient(135deg,#3f3f46,#18181b)", "itunesSearch": "مسلسلات إذاعية مصرية"}, {"id": "ps_ramadan_mem", "cat": "heritage", "name": "ذكريات رمضانية إذاعية", "sub": "فوازير وبرامج رمضان زمان", "badge": "رمضان زمان", "icon": "🏮", "grad": "linear-gradient(135deg,#9a3412,#7c2d12)", "img": "https://archive.org/services/img/ZekreyatRamdaneya_Sep_09_2009", "archiveIds": ["ZekreyatRamdaneya_Sep_09_2009"]}, {"id": "ps_juha", "cat": "heritage", "name": "نوادر وحكايات جحا", "sub": "قصص طريفة ومسلية للجميع", "badge": "قصص مسلية", "icon": "😄", "grad": "linear-gradient(135deg,#d97706,#92400e)", "itunesSearch": "جحا"}, {"id": "ps_bedtime", "cat": "heritage", "name": "حواديت وقصص قبل النوم", "sub": "حكايات هادئة قبل النوم", "badge": "استرخاء", "icon": "🌌", "grad": "linear-gradient(135deg,#312e81,#1e1b4b)", "itunesSearch": "حواديت قبل النوم"}, {"id": "ps_ablah_fadela", "cat": "heritage", "name": "غنوة وحدوتة — أبلة فضيلة", "sub": "ذكريات الطفولة بالإذاعة المصرية", "badge": "تراث الطفولة", "icon": "🌟", "grad": "linear-gradient(135deg,#be185d,#831843)", "itunesSearch": "أبلة فضيلة"}, {"id": "ps_fnjan", "cat": "culture", "name": "بودكاست فنجان (ثمانية)", "sub": "عبد الرحمن أبومالح — حوارات معمّقة", "badge": "ثمانية", "icon": "☕", "grad": "linear-gradient(135deg,#1e293b,#0f172a)", "rss": "https://feeds.transistor.fm/fnjan", "itunesQuery": "فنجان ثمانية"}, {"id": "ps_socrates", "cat": "culture", "name": "بودكاست سقراط (ثمانية)", "sub": "عمر الجريسي — قيادة وأعمال", "badge": "ثمانية", "icon": "🏛️", "grad": "linear-gradient(135deg,#0f766e,#134e4a)", "rss": "https://feeds.transistor.fm/socrates", "itunesQuery": "سقراط ثمانية"}, {"id": "ps_bdoon", "cat": "culture", "name": "بودكاست بدون ورق", "sub": "حوارات معرفية وتاريخية طويلة", "badge": "حوارات طويلة", "icon": "🎙️", "grad": "linear-gradient(135deg,#1d4ed8,#1e3a8a)", "rss": "https://anchor.fm/s/405875f8/podcast/rss", "itunesQuery": "بدون ورق"}, {"id": "ps_fajr", "cat": "culture", "name": "بودكاست الفجر (ثمانية)", "sub": "ملخص الأخبار اليومي في دقائق", "badge": "ملخص يومي", "icon": "🌅", "grad": "linear-gradient(135deg,#0369a1,#0c4a6e)", "rss": "https://feeds.transistor.fm/alfajr", "itunesQuery": "الفجر ثمانية"}, {"id": "ps_asmar", "cat": "culture", "name": "بودكاست أسمار وتاريخ", "sub": "قصص عربية وتاريخية ممتعة", "badge": "قصص تاريخية", "icon": "📜", "grad": "linear-gradient(135deg,#78350f,#451a03)", "rss": "https://feeds.transistor.fm/asmar", "itunesQuery": "أسمار ثمانية"}, {"id": "ps_daheeh", "cat": "culture", "name": "الدحيح وعلوم مبسّطة", "sub": "تبسيط العلوم والتاريخ بأسلوب شيّق", "badge": "محتوى شيّق", "icon": "🧪", "grad": "linear-gradient(135deg,#3f6212,#1a2e05)", "itunesSearch": "الدحيح"}, {"id": "ps_aqlia", "cat": "culture", "name": "بودكاست عقلية", "sub": "تطوير الذات والفكر والوعي", "badge": "فكر ووعي", "icon": "🧠", "grad": "linear-gradient(135deg,#334155,#0f172a)", "itunesSearch": "بودكاست عقلية"}, {"id": "ps_qadaya", "cat": "culture", "name": "أغرب القضايا والملفات", "sub": "قصص غموض وتحقيقات مشوّقة", "badge": "غموض وتشويق", "icon": "⚖️", "grad": "linear-gradient(135deg,#4c1d95,#2e1065)", "itunesSearch": "أغرب القضايا"}, {"id": "ps_ibrahim_elfiky", "cat": "culture", "name": "الطريق إلى النجاح — د. إبراهيم الفقي", "sub": "تنمية بشرية وإدارة الذات", "badge": "تطوير الذات", "icon": "🚀", "grad": "linear-gradient(135deg,#0284c7,#0369a1)", "itunesSearch": "إبراهيم الفقي"}, {"id": "ps_science_faith", "cat": "books", "name": "العلم والإيمان — د. مصطفى محمود", "sub": "الحلقات والتأملات الكاملة", "badge": "حلقات نادرة", "icon": "🔭", "grad": "linear-gradient(135deg,#1e3a8a,#0f172a)", "img": "https://archive.org/services/img/nordarby_20161221", "archiveIds": ["nordarby_20161221", "nordarby_20161222"]}, {"id": "ps_mustafa_books", "cat": "books", "name": "الأعمال الكاملة — د. مصطفى محمود", "sub": "كتبه الصوتية والفلسفية", "badge": "كتب صوتية", "icon": "📕", "grad": "linear-gradient(135deg,#312e81,#1e1b4b)", "itunesSearch": "مصطفى محمود كتب صوتية"}, {"id": "ps_mawraa", "cat": "books", "name": "سلسلة ما وراء الطبيعة", "sub": "رفعت إسماعيل — أحمد خالد توفيق", "badge": "روايات صوتية", "icon": "🕯️", "grad": "linear-gradient(135deg,#3f3f46,#18181b)", "itunesSearch": "ما وراء الطبيعة"}, {"id": "ps_akt_all", "cat": "books", "name": "الأعمال الكاملة — أحمد خالد توفيق", "sub": "روايات ومقالات العرّاب صوتياً", "badge": "مكتبة العرّاب", "icon": "📚", "grad": "linear-gradient(135deg,#1f2937,#030712)", "itunesSearch": "أحمد خالد توفيق"}, {"id": "ps_audiobooks", "cat": "books", "name": "موسوعة الكتب الصوتية", "sub": "عشرات الكتب والروايات العربية", "badge": "مكتبة ضخمة", "icon": "🎧", "grad": "linear-gradient(135deg,#065f46,#064e3b)", "img": "https://archive.org/services/img/soundbooks01", "archiveIds": ["soundbooks01", "sawt-other-books"]}];
+  const POD_CATALOG = [{"id": "ps_shaarawi", "cat": "religious", "name": "تفسير وخواطر الشعراوي", "sub": "الإمام محمد متولي الشعراوي", "badge": "لقاء الإيمان", "icon": "🕌", "grad": "linear-gradient(135deg,#047857,#064e3b)", "img": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Muhammad_Metwally_AlShaarawy.jpg", "archiveIds": ["moharram1965_gmail_0707", "Khwater.El-Sharawy.Fi.Tafsir.EL-Quran-Karim-Up-By-mUSLEm"], "wikiTitle": "محمد متولي الشعراوي"}, {"id": "ps_shaarawi_short", "cat": "religious", "name": "الشيخ الشعراوي — دروس ومختارات", "sub": "خواطر إيمانية قصيرة", "badge": "صوتيات نادرة", "icon": "✨", "grad": "linear-gradient(135deg,#065f46,#0f766e)", "itunesSearch": "تفسير الشعراوي", "img": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Muhammad_Metwally_AlShaarawy.jpg", "wikiTitle": "محمد متولي الشعراوي"}, {"id": "ps_kishk", "cat": "religious", "name": "خطب الشيخ عبد الحميد كشك", "sub": "فارس المنابر — مئات الخطب", "badge": "385 محاضرة", "icon": "🎙️", "grad": "linear-gradient(135deg,#9a3412,#7c2d12)", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg", "archiveIds": ["Lectures-voice-abd-hamid-Kishk-mp3_koonoz_blogspot_com_3", "Way2sona_20160402_2226"], "wikiTitle": "عبد الحميد كشك", "itunesQuery": "الشيخ كشك"}, {"id": "ps_waai", "cat": "religious", "name": "بودكاست وعي", "sub": "تزكية النفس والوعي الإسلامي", "badge": "تزكية النفس", "icon": "💡", "grad": "linear-gradient(135deg,#1d4ed8,#1e3a8a)", "rss": "https://anchor.fm/s/132c96c0/podcast/rss", "itunesQuery": "بودكاست وعي", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2360a5fa%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2360a5fa%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%92%A1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D9%88%D8%B9%D9%8A%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2360a5fa%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B2%D9%83%D9%8A%D8%A9%20%D8%A7%D9%84%D9%86%D9%81%D8%B3%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_qasas_quran", "cat": "religious", "name": "قصص القرآن والأنبياء", "sub": "الشيخ نبيل العوضي", "badge": "سلسلة كاملة", "icon": "📖", "grad": "linear-gradient(135deg,#b45309,#78350f)", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Dome_of_The_Rock,_Jerusalem.jpg/500px-Dome_of_The_Rock,_Jerusalem.jpg", "archiveIds": ["Nabil_Al_Awadi_Stories_Of_The_Prophets"], "wikiTitle": "نبيل العوضي", "itunesQuery": "قصص الأنبياء نبيل العوضي"}, {"id": "ps_seerah_nabawiya", "cat": "religious", "name": "السيرة النبوية (راغب السرجاني)", "sub": "أحداث السيرة بالتفصيل", "badge": "سلسلة كاملة", "icon": "🌙", "grad": "linear-gradient(135deg,#0f766e,#115e59)", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg", "archiveIds": ["040_20211108", "sera_nabawia_dr_ragheb"], "wikiTitle": "راغب السرجاني", "itunesQuery": "السيرة النبوية راغب السرجاني"}, {"id": "ps_seerah_alaa", "cat": "religious", "name": "السيرة النبوية — م. علاء حامد", "sub": "شرح ميسّر وممتع للسيرة", "badge": "الأكثر استماعاً", "icon": "🕌", "grad": "linear-gradient(135deg,#0d9488,#134e4a)", "itunesSearch": "السيرة النبوية علاء حامد", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Quba_Mosque_Full_Picture_(2024).jpg/500px-Quba_Mosque_Full_Picture_(2024).jpg"}, {"id": "ps_amjad_samir", "cat": "religious", "name": "الشيخ أمجد سمير — بودكاست ودروس", "sub": "تزكية وتربية ومعاني إيمانية", "badge": "دروس مؤثرة", "icon": "🎙️", "grad": "linear-gradient(135deg,#334155,#0f172a)", "itunesSearch": "الشيخ أمجد سمير", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230f766e%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23042f2e%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%235eead4%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%235eead4%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%235eead4%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%99%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D9%85%D8%AC%D8%AF%20%D8%B3%D9%85%D9%8A%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%235eead4%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AF%D8%B1%D9%88%D8%B3%20%D9%88%D8%AA%D8%B2%D9%83%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_hazem_shouman", "cat": "religious", "name": "قناة الشيخ حازم شومان", "sub": "رقائق ومواعظ للشباب", "badge": "محاضرات", "icon": "🔥", "grad": "linear-gradient(135deg,#991b1b,#450a0a)", "itunesSearch": "حازم شومان", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23991b1b%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%232b0909%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fca5a5%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fca5a5%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fca5a5%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%94%A5%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%AD%D8%A7%D8%B2%D9%85%20%D8%B4%D9%88%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fca5a5%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%B1%D9%82%D8%A7%D8%A6%D9%82%20%D9%88%D9%85%D9%88%D8%A7%D8%B9%D8%B8%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "wikiTitle": "حازم شومان"}, {"id": "ps_alaa_hamed_ch", "cat": "religious", "name": "قناة الشيخ علاء حامد", "sub": "فقه وتفسير وبناء المسلم", "badge": "دروس علمية", "icon": "📘", "grad": "linear-gradient(135deg,#1e40af,#172554)", "itunesSearch": "علاء حامد", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231e40af%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2393c5fd%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2393c5fd%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2393c5fd%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%98%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B9%D9%84%D8%A7%D8%A1%20%D8%AD%D8%A7%D9%85%D8%AF%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2393c5fd%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%81%D9%82%D9%87%20%D9%88%D8%AA%D9%81%D8%B3%D9%8A%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_rare_tilawat", "cat": "religious", "name": "تلاوات نادرة وخاشعة", "sub": "مختارات من عمالقة القراء", "badge": "تشغيل فوري", "icon": "🎧", "grad": "linear-gradient(135deg,#047857,#022c22)", "curatedId": "pod-seerah-direct", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "itunesQuery": "تلاوات نادرة"}, {"id": "ps_qiraat_khashia", "cat": "religious", "name": "قراءات خاشعة للقلوب", "sub": "تلاوات هادئة للسكينة", "badge": "تلاوات مختارة", "icon": "🌿", "grad": "linear-gradient(135deg,#15803d,#14532d)", "itunesSearch": "تلاوات خاشعة", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg"}, {"id": "ps_afasy_pod", "cat": "religious", "name": "الشيخ مشاري راشد العفاسي", "sub": "المصحف المرتل وتلاوات مختارة", "badge": "mp3quran", "icon": "🎙️", "grad": "linear-gradient(135deg,#0369a1,#0c4a6e)", "itunesSearch": "Mishary Rashid Alafasy", "img": "https://upload.wikimedia.org/wikipedia/commons/2/24/%D0%9C%D0%B8%D1%88%D0%B0%D1%80%D0%B8_%D0%A0%D0%B0%D1%88%D0%B8%D0%B4.jpg", "wikiTitle": "مشاري راشد العفاسي"}, {"id": "ps_dosari_pod", "cat": "religious", "name": "الشيخ ياسر الدوسري", "sub": "تلاوات الحرم المكي الشريف", "badge": "الحرم المكي", "icon": "🕋", "grad": "linear-gradient(135deg,#0f766e,#042f2e)", "itunesSearch": "ياسر الدوسري", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "wikiTitle": "ياسر الدوسري"}, {"id": "ps_islam_sobhi", "cat": "religious", "name": "المصحف — إسلام صبحي", "sub": "تلاوات عذبة ومريحة", "badge": "تلاوات شابة", "icon": "🌙", "grad": "linear-gradient(135deg,#4338ca,#1e1b4b)", "itunesSearch": "إسلام صبحي", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/500px-Holy_Quran.jpg"}, {"id": "ps_abdulrahman_mossad", "cat": "religious", "name": "الشيخ عبد الرحمن مسعد", "sub": "تلاوات هادئة وخاشعة", "badge": "سكينة", "icon": "✨", "grad": "linear-gradient(135deg,#0e7490,#164e63)", "itunesSearch": "Abdul Rahman Mossad", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/500px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg"}, {"id": "ps_abdulbasit_pod", "cat": "religious", "name": "الشيخ عبد الباسط عبد الصمد", "sub": "صوت مكة — مجوّد ومرتل", "badge": "دولة التلاوة", "icon": "👑", "grad": "linear-gradient(135deg,#92400e,#451a03)", "itunesSearch": "Abdul Basit Abdus Samad", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ee/Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg/500px-Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg", "wikiTitle": "عبد الباسط عبد الصمد"}, {"id": "ps_minshawi_pod", "cat": "religious", "name": "الشيخ محمد صديق المنشاوي", "sub": "المصحف المرتل والمجود", "badge": "دولة التلاوة", "icon": "👑", "grad": "linear-gradient(135deg,#065f46,#022c22)", "itunesSearch": "محمد صديق المنشاوي", "img": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Elminshwey.jpg", "wikiTitle": "محمد صديق المنشاوي"}, {"id": "ps_husary_pod", "cat": "religious", "name": "المصحف المرتل — محمود خليل الحصري", "sub": "شيخ عموم المقارئ المصرية", "badge": "دولة التلاوة", "icon": "📖", "grad": "linear-gradient(135deg,#166534,#052e16)", "itunesSearch": "محمود خليل الحصري", "img": "https://upload.wikimedia.org/wikipedia/commons/d/df/%D8%A8%D8%B7%D8%A7%D9%82%D8%A9_%D8%B4%D8%AE%D8%B5%D9%8A%D8%A9_%D9%84%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%AE%D9%84%D9%8A%D9%84_%D8%A7%D9%84%D8%AD%D8%B5%D8%B1%D9%8A.png", "wikiTitle": "محمود خليل الحصري"}, {"id": "ps_refaat_pod", "cat": "religious", "name": "تلاوات الشيخ محمد رفعت النادرة", "sub": "قيثارة السماء — تسجيلات نادرة", "badge": "تراث نادر", "icon": "📻", "grad": "linear-gradient(135deg,#78350f,#451a03)", "itunesSearch": "الشيخ محمد رفعت", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/20/Mosque_of_Muhammad_Ali_in_Cairo.jpg/500px-Mosque_of_Muhammad_Ali_in_Cairo.jpg", "wikiTitle": "محمد رفعت"}, {"id": "ps_mustafa_ismail_pod", "cat": "religious", "name": "قرآن كريم — الشيخ مصطفى إسماعيل", "sub": "تلاوات المحافل النادرة", "badge": "دولة التلاوة", "icon": "🕌", "grad": "linear-gradient(135deg,#854d0e,#422006)", "itunesSearch": "الشيخ مصطفى إسماعيل", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg", "wikiTitle": "مصطفى إسماعيل"}, {"id": "ps_ajmi_pod", "cat": "religious", "name": "الشيخ أحمد بن علي العجمي", "sub": "تلاوات خاشعة كاملة", "badge": "المصحف الكامل", "icon": "🎧", "grad": "linear-gradient(135deg,#1e3a8a,#172554)", "itunesSearch": "أحمد العجمي قرآن", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/King_Faisal_Mosque.jpg/500px-King_Faisal_Mosque.jpg", "wikiTitle": "أحمد بن علي العجمي"}, {"id": "ps_ghamdi_pod", "cat": "religious", "name": "الشيخ سعد الغامدي", "sub": "تلاوات متميزة وهادئة", "badge": "المصحف الكامل", "icon": "📖", "grad": "linear-gradient(135deg,#0f766e,#134e4a)", "itunesSearch": "سعد الغامدي قرآن", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg", "wikiTitle": "سعد الغامدي"}, {"id": "ps_muaiqly_pod", "cat": "religious", "name": "الشيخ ماهر المعيقلي", "sub": "إمام المسجد الحرام", "badge": "الحرم المكي", "icon": "🕋", "grad": "linear-gradient(135deg,#047857,#064e3b)", "itunesSearch": "ماهر المعيقلي قرآن", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "wikiTitle": "ماهر المعيقلي"}, {"id": "ps_quran_radios_pod", "cat": "religious", "name": "إذاعات القرآن الكريم المتنوعة", "sub": "برامج وتلاوات إذاعية مختارة", "badge": "إذاعة القرآن", "icon": "📻", "grad": "linear-gradient(135deg,#14532d,#052e16)", "itunesSearch": "إذاعة القرآن الكريم", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg"}, {"id": "ps_alf_leila", "cat": "heritage", "name": "ألف ليلة وليلة (الإذاعة المصرية)", "sub": "زوزو نبيل — الحلقات الكاملة", "badge": "تراث القاهرة", "icon": "🪔", "grad": "linear-gradient(135deg,#b45309,#451a03)", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/500px-Alhambra,_Granada_(7076748527).jpg", "archiveIds": ["samir_cat0304_yahoo_20160307_1554", "10-2022_20220429_1327"], "itunesQuery": "ألف ليلة وليلة الإذاعة المصرية"}, {"id": "ps_saa_lealbak", "cat": "heritage", "name": "ساعة لقلبك (البرنامج العام)", "sub": "كوميديا الإذاعة المصرية الكلاسيكية", "badge": "الزمن الجميل", "icon": "🎭", "grad": "linear-gradient(135deg,#ca8a04,#713f12)", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%239a3412%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23431407%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%AD%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B3%D8%A7%D8%B9%D8%A9%20%D9%84%D9%82%D9%84%D8%A8%D9%83%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fde047%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%83%D9%88%D9%85%D9%8A%D8%AF%D9%8A%D8%A7%20%D8%B2%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "archiveIds": ["LaughHour_Radio_Of_Cairo"], "itunesQuery": "ساعة لقلبك"}, {"id": "ps_radio_masr_gems", "cat": "heritage", "name": "روائع الراديو المصري", "sub": "كنوز وبرامج الإذاعة القديمة", "badge": "تراث مصر", "icon": "📻", "grad": "linear-gradient(135deg,#7c2d12,#431407)", "itunesSearch": "الراديو المصري", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231e3a8a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fbbf24%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%BB%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B1%D9%88%D8%A7%D8%A6%D8%B9%20%D8%A7%D9%84%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fbbf24%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B1%D8%A7%D8%AB%20%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_omar", "cat": "heritage", "name": "مسلسل وحكايات عمر الفاروق", "sub": "ملحمة تاريخية إذاعية", "badge": "تاريخ إسلامي", "icon": "⚔️", "grad": "linear-gradient(135deg,#92400e,#451a03)", "itunesSearch": "مسلسل عمر", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg/500px-Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg"}, {"id": "ps_radio_zaman", "cat": "heritage", "name": "مسلسلات وبرامج راديو زمان", "sub": "دراما إذاعية مصرية نادرة", "badge": "نوستالجيا", "icon": "📼", "grad": "linear-gradient(135deg,#475569,#1e293b)", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23065f46%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23022c22%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%236ee7b7%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%236ee7b7%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%236ee7b7%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%BB%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%20%D8%B2%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%236ee7b7%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AF%D8%B1%D8%A7%D9%85%D8%A7%20%D8%A5%D8%B0%D8%A7%D8%B9%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "archiveIds": ["22._20211115"], "itunesQuery": "راديو زمان"}, {"id": "ps_family_drama", "cat": "heritage", "name": "مسلسلات عائلية إذاعية", "sub": "سمر وحكايات الأسرة المصرية", "badge": "الإذاعة المصرية", "icon": "🏡", "grad": "linear-gradient(135deg,#0f766e,#115e59)", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%236d28d9%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%232e1065%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23ddd6fe%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23ddd6fe%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23ddd6fe%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%99%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D9%85%D8%B3%D9%84%D8%B3%D9%84%D8%A7%D8%AA%20%D8%B9%D8%A7%D8%A6%D9%84%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ddd6fe%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AF%D8%B1%D8%A7%D9%85%D8%A7%20%D8%A5%D8%B0%D8%A7%D8%B9%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "archiveIds": ["Zekrayat_Mar_18_2009"], "itunesQuery": "مسلسلات إذاعية"}, {"id": "ps_old_series", "cat": "heritage", "name": "مسلسلات إذاعية مصرية نادرة", "sub": "سميحة أيوب وعمالقة الميكروفون", "badge": "مسلسلات كاملة", "icon": "🎬", "grad": "linear-gradient(135deg,#3f3f46,#18181b)", "itunesSearch": "مسلسلات إذاعية مصرية", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Ibn-Tulun_mosque_in_Cairo.jpg/500px-Ibn-Tulun_mosque_in_Cairo.jpg"}, {"id": "ps_ramadan_mem", "cat": "heritage", "name": "ذكريات رمضانية إذاعية", "sub": "فوازير وبرامج رمضان زمان", "badge": "رمضان زمان", "icon": "🏮", "grad": "linear-gradient(135deg,#9a3412,#7c2d12)", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "archiveIds": ["ZekreyatRamdaneya_Sep_09_2009"], "itunesQuery": "ذكريات رمضان"}, {"id": "ps_juha", "cat": "heritage", "name": "نوادر وحكايات جحا", "sub": "قصص طريفة ومسلية للجميع", "badge": "قصص مسلية", "icon": "😄", "grad": "linear-gradient(135deg,#d97706,#92400e)", "itunesSearch": "جحا", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23b45309%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23451a03%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fde68a%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fde68a%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fde68a%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%98%84%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D9%86%D9%88%D8%A7%D8%AF%D8%B1%20%D8%AC%D8%AD%D8%A7%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fde68a%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AD%D9%83%D8%A7%D9%8A%D8%A7%D8%AA%20%D8%B7%D8%B1%D9%8A%D9%81%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_bedtime", "cat": "heritage", "name": "حواديت وقصص قبل النوم", "sub": "حكايات هادئة قبل النوم", "badge": "استرخاء", "icon": "🌌", "grad": "linear-gradient(135deg,#312e81,#1e1b4b)", "itunesSearch": "حواديت قبل النوم", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231e1b4b%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%2309090b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23a5b4fc%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23a5b4fc%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23a5b4fc%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%99%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%AD%D9%88%D8%A7%D8%AF%D9%8A%D8%AA%20%D9%82%D8%A8%D9%84%20%D8%A7%D9%84%D9%86%D9%88%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23a5b4fc%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%82%D8%B5%D8%B5%20%D9%87%D8%A7%D8%AF%D8%A6%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_ablah_fadela", "cat": "heritage", "name": "غنوة وحدوتة — أبلة فضيلة", "sub": "ذكريات الطفولة بالإذاعة المصرية", "badge": "تراث الطفولة", "icon": "🌟", "grad": "linear-gradient(135deg,#be185d,#831843)", "itunesSearch": "أبلة فضيلة", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%239d174d%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%234c0519%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fbcfe8%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fbcfe8%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fbcfe8%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%B8%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D8%A8%D9%84%D8%A9%20%D9%81%D8%B6%D9%8A%D9%84%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fbcfe8%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%BA%D9%86%D9%88%D8%A9%20%D9%88%D8%AD%D8%AF%D9%88%D8%AA%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "wikiTitle": "فضيلة توفيق"}, {"id": "ps_fnjan", "cat": "culture", "name": "بودكاست فنجان (ثمانية)", "sub": "عبد الرحمن أبومالح — حوارات معمّقة", "badge": "ثمانية", "icon": "☕", "grad": "linear-gradient(135deg,#1e293b,#0f172a)", "rss": "https://feeds.transistor.fm/fnjan", "itunesQuery": "فنجان ثمانية", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23111827%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23030712%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23f59e0b%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23f59e0b%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23f59e0b%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%E2%98%95%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D9%81%D9%86%D8%AC%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23f59e0b%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AB%D9%85%D8%A7%D9%86%D9%8A%D8%A9%20%E2%80%A2%20%D8%AD%D9%88%D8%A7%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_socrates", "cat": "culture", "name": "بودكاست سقراط (ثمانية)", "sub": "عمر الجريسي — قيادة وأعمال", "badge": "ثمانية", "icon": "🏛️", "grad": "linear-gradient(135deg,#0f766e,#134e4a)", "rss": "https://feeds.transistor.fm/socrates", "itunesQuery": "سقراط ثمانية", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230c4a6e%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23082f49%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2338bdf8%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8F%9B%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D8%B3%D9%82%D8%B1%D8%A7%D8%B7%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2338bdf8%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AB%D9%85%D8%A7%D9%86%D9%8A%D8%A9%20%E2%80%A2%20%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_bdoon", "cat": "culture", "name": "بودكاست بدون ورق", "sub": "حوارات معرفية وتاريخية طويلة", "badge": "حوارات طويلة", "icon": "🎙️", "grad": "linear-gradient(135deg,#1d4ed8,#1e3a8a)", "rss": "https://anchor.fm/s/405875f8/podcast/rss", "itunesQuery": "بدون ورق", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231f2937%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%2309090b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fbbf24%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%99%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D8%AF%D9%88%D9%86%20%D9%88%D8%B1%D9%82%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fbbf24%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AD%D9%88%D8%A7%D8%B1%D8%A7%D8%AA%20%D9%81%D9%83%D8%B1%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_fajr", "cat": "culture", "name": "بودكاست الفجر (ثمانية)", "sub": "ملخص الأخبار اليومي في دقائق", "badge": "ملخص يومي", "icon": "🌅", "grad": "linear-gradient(135deg,#0369a1,#0c4a6e)", "rss": "https://feeds.transistor.fm/alfajr", "itunesQuery": "الفجر ثمانية", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230f766e%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23042f2e%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%85%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D8%A7%D9%84%D9%81%D8%AC%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fde047%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AB%D9%85%D8%A7%D9%86%D9%8A%D8%A9%20%E2%80%A2%20%D9%8A%D9%88%D9%85%D9%8A%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_asmar", "cat": "culture", "name": "بودكاست أسمار وتاريخ", "sub": "قصص عربية وتاريخية ممتعة", "badge": "قصص تاريخية", "icon": "📜", "grad": "linear-gradient(135deg,#78350f,#451a03)", "rss": "https://feeds.transistor.fm/asmar", "itunesQuery": "أسمار ثمانية", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%2378350f%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23271002%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fcd34d%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fcd34d%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fcd34d%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%9C%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D8%B3%D9%85%D8%A7%D8%B1%20%D9%88%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fcd34d%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%82%D8%B5%D8%B5%20%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_daheeh", "cat": "culture", "name": "الدحيح وعلوم مبسّطة", "sub": "تبسيط العلوم والتاريخ بأسلوب شيّق", "badge": "محتوى شيّق", "icon": "🧪", "grad": "linear-gradient(135deg,#3f6212,#1a2e05)", "itunesSearch": "الدحيح", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23064e3b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%232dd4bf%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%232dd4bf%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%232dd4bf%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%A7%A0%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D8%AF%D8%AD%D9%8A%D8%AD%20%D9%88%D8%B9%D9%84%D9%88%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%232dd4bf%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%85%D8%B9%D8%B1%D9%81%D8%A9%20%D9%85%D8%A8%D8%B3%D9%91%D8%B7%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "wikiTitle": "أحمد الغندور (صانع محتوى)"}, {"id": "ps_aqlia", "cat": "culture", "name": "بودكاست عقلية", "sub": "تطوير الذات والفكر والوعي", "badge": "فكر ووعي", "icon": "🧠", "grad": "linear-gradient(135deg,#334155,#0f172a)", "itunesSearch": "بودكاست عقلية", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23312e81%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23a78bfa%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23a78bfa%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23a78bfa%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%92%A1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D8%B9%D9%82%D9%84%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23a78bfa%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B7%D9%88%D9%8A%D8%B1%20%D8%A7%D9%84%D8%B0%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_qadaya", "cat": "culture", "name": "أغرب القضايا والملفات", "sub": "قصص غموض وتحقيقات مشوّقة", "badge": "غموض وتشويق", "icon": "⚖️", "grad": "linear-gradient(135deg,#4c1d95,#2e1065)", "itunesSearch": "أغرب القضايا", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23450a0a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23111827%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23f87171%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23f87171%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23f87171%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%E2%9A%96%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D8%BA%D8%B1%D8%A8%20%D8%A7%D9%84%D9%82%D8%B6%D8%A7%D9%8A%D8%A7%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23f87171%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%82%D8%B5%D8%B5%20%D9%88%D8%AA%D8%AD%D9%82%D9%8A%D9%82%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, {"id": "ps_ibrahim_elfiky", "cat": "culture", "name": "الطريق إلى النجاح — د. إبراهيم الفقي", "sub": "تنمية بشرية وإدارة الذات", "badge": "تطوير الذات", "icon": "🚀", "grad": "linear-gradient(135deg,#0284c7,#0369a1)", "itunesSearch": "إبراهيم الفقي", "img": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23065f46%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2334d399%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%9F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%AF.%20%D8%A5%D8%A8%D8%B1%D8%A7%D9%87%D9%8A%D9%85%20%D8%A7%D9%84%D9%81%D9%82%D9%8A%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2334d399%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B7%D9%88%D9%8A%D8%B1%20%D8%A7%D9%84%D8%B0%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "wikiTitle": "إبراهيم الفقي"}, {"id": "ps_science_faith", "cat": "books", "name": "العلم والإيمان — د. مصطفى محمود", "sub": "الحلقات والتأملات الكاملة", "badge": "حلقات نادرة", "icon": "🔭", "grad": "linear-gradient(135deg,#1e3a8a,#0f172a)", "img": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Dr_mustafa.jpg", "archiveIds": ["nordarby_20161221", "nordarby_20161222"], "wikiTitle": "مصطفى محمود", "itunesQuery": "مصطفى محمود"}, {"id": "ps_mustafa_books", "cat": "books", "name": "الأعمال الكاملة — د. مصطفى محمود", "sub": "كتبه الصوتية والفلسفية", "badge": "كتب صوتية", "icon": "📕", "grad": "linear-gradient(135deg,#312e81,#1e1b4b)", "itunesSearch": "مصطفى محمود كتب صوتية", "img": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Dr_mustafa.jpg", "wikiTitle": "مصطفى محمود"}, {"id": "ps_mawraa", "cat": "books", "name": "سلسلة ما وراء الطبيعة", "sub": "رفعت إسماعيل — أحمد خالد توفيق", "badge": "روايات صوتية", "icon": "🕯️", "grad": "linear-gradient(135deg,#3f3f46,#18181b)", "itunesSearch": "ما وراء الطبيعة", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6c/Ahmed_Khaled_Tawfik.jpg/500px-Ahmed_Khaled_Tawfik.jpg", "wikiTitle": "أحمد خالد توفيق"}, {"id": "ps_akt_all", "cat": "books", "name": "الأعمال الكاملة — أحمد خالد توفيق", "sub": "روايات ومقالات العرّاب صوتياً", "badge": "مكتبة العرّاب", "icon": "📚", "grad": "linear-gradient(135deg,#1f2937,#030712)", "itunesSearch": "أحمد خالد توفيق", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6c/Ahmed_Khaled_Tawfik.jpg/500px-Ahmed_Khaled_Tawfik.jpg", "wikiTitle": "أحمد خالد توفيق"}, {"id": "ps_audiobooks", "cat": "books", "name": "موسوعة الكتب الصوتية", "sub": "عشرات الكتب والروايات العربية", "badge": "مكتبة ضخمة", "icon": "🎧", "grad": "linear-gradient(135deg,#065f46,#064e3b)", "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Mosque_Cordoba.jpg/500px-Mosque_Cordoba.jpg", "archiveIds": ["soundbooks01", "sawt-other-books"], "itunesQuery": "كتب صوتية عربية"}];
 
   // --------------------------------------------------------------------------
   // 1. SIDEBAR ACCORDIONS USER REORDERING + COLLAPSIBLE SETTINGS/ACTIONS
@@ -15327,7 +15648,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const cs = getComputedStyle(document.documentElement);
     const pick = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
     const themeId = document.documentElement.getAttribute('data-theme') || 'nabawi';
-    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade'].includes(themeId);
+    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade', 'muscat-pearl'].includes(themeId);
     return {
       themeId,
       isLight,
@@ -15456,7 +15777,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       if (!r.ok) throw 0;
       const j = await r.json();
       if (j.status !== 'ok' || !Array.isArray(j.items)) throw 0;
-      const eps = j.items.filter(it => it.enclosure && it.enclosure.link).slice(0, 30).map((it, idx) => ({
+      const eps = j.items.filter(it => it.enclosure && it.enclosure.link).slice(0, 35).map((it, idx) => ({
         id: `${pod.id}_r2j_${idx}`,
         title: (it.title || 'حلقة').trim(),
         sizeMb: (it.pubDate || '').slice(0, 10),
@@ -15470,20 +15791,131 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       const j = await r.json();
       const eps = parseXml(j.contents || ''); if (!eps.length) throw 0; return eps;
     };
-    const tryCors = async () => {
-      const r = await fetch(`https://corsproxy.io/?${encodeURIComponent(rssUrl)}`);
+    const tryCodeTabs = async () => {
+      const r = await fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(rssUrl)}`);
       if (!r.ok) throw 0;
       const eps = parseXml(await r.text()); if (!eps.length) throw 0; return eps;
     };
 
     let eps = [];
     try {
-      eps = await Promise.any([tryR2j(), tryAllOrigins(), tryCors(), tryDirect()]);
+      eps = await Promise.any([tryR2j(), tryCodeTabs(), tryAllOrigins(), tryDirect()]);
     } catch {}
     if (eps.length) {
       try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), eps })); } catch {}
     }
     return eps;
+  }
+
+  // v13.9 Direct Apple iTunes Podcast Episodes Lookup (OPEN CORS — NO PROXY NEEDED!)
+  function fmtMsDur(ms) {
+    if (!ms || !Number.isFinite(ms) || ms <= 0) return '';
+    const s = Math.round(ms / 1000);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  async function fetchItunesEpisodesDirect(term, podId) {
+    if (!term || term.trim().length < 2) return [];
+    const cacheKey = 'younis_v139_it_eps_' + podId;
+    try {
+      const c = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (c && (Date.now() - c.ts) < 12 * 3600 * 1000 && Array.isArray(c.eps) && c.eps.length) return c.eps;
+    } catch {}
+    try {
+      const sr = await fetch(`https://itunes.apple.com/search?media=podcast&entity=podcast&limit=5&term=${encodeURIComponent(term)}`);
+      if (!sr.ok) return [];
+      const sj = await sr.json();
+      const shows = Array.isArray(sj.results) ? sj.results : [];
+      for (const show of shows.slice(0, 3)) {
+        if (!show.collectionId) continue;
+        try {
+          const lr = await fetch(`https://itunes.apple.com/lookup?id=${show.collectionId}&entity=podcastEpisode&limit=35`);
+          if (!lr.ok) continue;
+          const lj = await lr.json();
+          const rawEps = (lj.results || []).filter(x => x.wrapperType === 'podcastEpisode' && x.episodeUrl);
+          if (rawEps.length) {
+            const eps = rawEps.map((e, idx) => ({
+              id: `${podId}_it_${e.trackId || idx}`,
+              title: (e.trackName || 'حلقة بودكاست').trim(),
+              sizeMb: [fmtMsDur(e.trackTimeMillis), (e.releaseDate || '').slice(0, 10)].filter(Boolean).join(' • '),
+              url: e.episodeUrl
+            }));
+            try { localStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), eps })); } catch {}
+            return eps;
+          }
+        } catch {}
+        // Fallback to show's feedUrl if lookup had no episodeUrl
+        if (show.feedUrl) {
+          const gotRss = await fetchRssParallelFast(show.feedUrl, { id: podId });
+          if (gotRss.length) return gotRss;
+        }
+      }
+    } catch {}
+    return [];
+  }
+
+  // v13.9 Archive.org Live Search Auto-Fallback
+  async function searchArchiveOrgAudioFallback(query) {
+    if (!query || query.trim().length < 2) return [];
+    try {
+      const q = `(${query}) AND mediatype:(audio)`;
+      const u = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&sort[]=downloads+desc&rows=4&output=json`;
+      const r = await fetch(u);
+      if (!r.ok) return [];
+      const j = await r.json();
+      const docs = (j && j.response && j.response.docs) || [];
+      for (const doc of docs) {
+        if (!doc.identifier) continue;
+        try {
+          const got = await fetchPodArchive(doc.identifier);
+          if (got.length) return got;
+        } catch {}
+      }
+    } catch {}
+    return [];
+  }
+
+  // v13.9 Direct 114-Surah MP3Quran Server Map for Reciter Cards inside Podcast Studio!
+  const V139_RECITER_POD_MAP = {
+    ps_afasy_pod: { stationId: 'mishary-alafasi' },
+    ps_dosari_pod: { stationId: 'yasser-aldosari' },
+    ps_abdulbasit_pod: { stationId: 'abdulbasit-abdulsamad' },
+    ps_minshawi_pod: { stationId: 'mohammed-siddiq-alminshawi' },
+    ps_husary_pod: { stationId: 'mahmoud-khalil-alhussary' },
+    ps_mustafa_ismail_pod: { stationId: 'mustafa-ismail' },
+    ps_ajmi_pod: { stationId: 'ahmad-alajmy' },
+    ps_ghamdi_pod: { stationId: 'saad-alghamdi' },
+    ps_muaiqly_pod: { stationId: 'maher' },
+    ps_islam_sobhi: { server: 'https://server14.mp3quran.net/islam/Rewayat-Hafs-A-n-Assem/' },
+    ps_abdulrahman_mossad: { server: 'https://server16.mp3quran.net/a_mosad/Rewayat-Hafs-A-n-Assem/' }
+  };
+
+  function buildDirectSurahEpisodes(podItem) {
+    const cfg = V139_RECITER_POD_MAP[podItem.id];
+    if (!cfg) return [];
+    let srv = cfg.server || '';
+    if (!srv && cfg.stationId && typeof getAllLocalStations === 'function') {
+      const st = getAllLocalStations().find(x => x.id === cfg.stationId);
+      if (st && st.surahs && st.surahs.server) srv = st.surahs.server;
+    }
+    if (!srv) return [];
+    const names = (typeof SURAH_NAMES !== 'undefined' && Array.isArray(SURAH_NAMES)) ? SURAH_NAMES : [];
+    const list = [];
+    for (let i = 1; i <= 114; i++) {
+      const num3 = String(i).padStart(3, '0');
+      const sName = names[i - 1] || `سورة رقم ${i}`;
+      list.push({
+        id: `${podItem.id}_s_${num3}`,
+        title: `سورة ${sName}`,
+        sizeMb: `سورة ${i} من 114 • بث مباشر فوري`,
+        url: `${srv}${num3}.mp3`
+      });
+    }
+    return list;
   }
 
   async function openPodcastCard(item) {
@@ -15501,40 +15933,50 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     box.innerHTML = `<div style="text-align:center;padding:18px;color:var(--text-secondary);">⏳ جاري جلب حلقات <strong>${item.name}</strong>...</div>`;
 
     let eps = [];
-    // Case 1: Direct Curated Catalog
-    if (item.curatedId && typeof CURATED_PODCASTS !== 'undefined') {
+
+    // 1. Direct 114-Surah Reciter Server (Instant & 100% Reliable!)
+    if (V139_RECITER_POD_MAP[item.id]) {
+      eps = buildDirectSurahEpisodes(item);
+    }
+
+    // 2. Direct Curated Catalog (e.g. ps_rare_tilawat)
+    if (!eps.length && item.curatedId && typeof CURATED_PODCASTS !== 'undefined') {
       const c = CURATED_PODCASTS.find(x => x.id === item.curatedId);
       if (c && Array.isArray(c.episodes)) {
         eps = c.episodes.map(e => ({ id: e.id, title: e.title, sizeMb: e.pubDate || 'تشغيل فوري', url: e.audioUrl }));
       }
     }
-    // Case 2: Direct RSS Feed (Parallel Fast!)
-    else if (item.rss) {
-      eps = await fetchRssParallelFast(item.rss, item);
-    }
-    // Case 3: Auto-Resolve iTunes Search -> Fetch Top Matching Podcast RSS Immediately In-Place!
-    else if (item.itunesSearch) {
-      try {
-        const ir = await fetch(`https://itunes.apple.com/search?media=podcast&entity=podcast&limit=5&term=${encodeURIComponent(item.itunesSearch)}`);
-        if (ir.ok) {
-          const ij = await ir.json();
-          const hits = (ij.results || []).filter(h => h.feedUrl);
-          for (const hit of hits.slice(0, 3)) {
-            if (hit.artworkUrl600 && !item.img) item.img = hit.artworkUrl600;
-            const got = await fetchRssParallelFast(hit.feedUrl, item);
-            if (got.length) { eps = got; break; }
-          }
-        }
-      } catch {}
-    }
-    // Case 4: Internet Archive Collection
-    else if (Array.isArray(item.archiveIds)) {
+
+    // 3. Direct Archive.org Collections (for Heritage / Shaarawi / Kishk / Ragheb / Mustafa Mahmoud)
+    if (!eps.length && Array.isArray(item.archiveIds)) {
       for (const aid of item.archiveIds) {
         try {
           const got = await fetchPodArchive(aid);
           if (got.length > 0) { eps = got; break; }
         } catch {}
       }
+    }
+
+    // 4. Direct Apple iTunes Podcast Episodes Lookup (PRIMARY for all Arabic podcasts — ZERO CORS proxy!)
+    const searchTerm = item.itunesSearch || item.itunesQuery || item.name.replace(/\(.*?\)|—.*/g, '').trim();
+    if (!eps.length && searchTerm) {
+      eps = await fetchItunesEpisodesDirect(searchTerm, item.id);
+    }
+
+    // 5. RSS Feed Fallback (if item has direct RSS and iTunes didn't return episodes)
+    if (!eps.length && item.rss) {
+      eps = await fetchRssParallelFast(item.rss, item);
+    }
+
+    // 6. Archive.org Live Audio Search Fallback (if still empty)
+    if (!eps.length && searchTerm) {
+      eps = await searchArchiveOrgAudioFallback(searchTerm);
+    }
+
+    // 7. Curated Instant Fallback for Special Quran/Radio Collections
+    if (!eps.length && ['ps_rare_tilawat', 'ps_qiraat_khashia', 'ps_quran_radios_pod'].includes(item.id) && typeof CURATED_PODCASTS !== 'undefined') {
+      const c = CURATED_PODCASTS.find(x => x.isDirectCatalog && Array.isArray(x.episodes));
+      if (c) eps = c.episodes.map(e => ({ id: e.id, title: e.title, sizeMb: 'تشغيل مباشر فوري', url: e.audioUrl }));
     }
 
     v111ArchivePodCache[item.id] = eps;
@@ -15545,7 +15987,16 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const box = document.getElementById('v111PodArchiveBox');
     if (!box) return;
     if (!allEps.length) {
-      box.innerHTML = `<div style="text-align:center;padding:16px;color:var(--text-secondary);">تعذّر جلب حلقات «${item.name}» حالياً — تأكد من الاتصال أو جرّب البحث بالاسم فوق.</div>`;
+      box.innerHTML = `<div style="text-align:center;padding:18px;color:var(--text-secondary);">
+        <div style="margin-bottom:10px;">تعذّر جلب حلقات «${item.name}» حالياً — تأكد من الاتصال ثم أعد المحاولة.</div>
+        <button type="button" class="btn btn-sm btn-primary" id="v139RetryPodBtn">🔄 إعادة المحاولة الآن</button>
+      </div>`;
+      const rb = document.getElementById('v139RetryPodBtn');
+      if (rb) rb.onclick = () => {
+        delete v111ArchivePodCache[item.id];
+        try { localStorage.removeItem('younis_v139_it_eps_' + item.id); } catch {}
+        openPodcastCard(item);
+      };
       return;
     }
     const q = v111PodEpSearch.trim().toLowerCase();
@@ -15602,6 +16053,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         surahDurationEl.textContent = '00:00';
         playerName.textContent = `${ep.title} — ${item.name}`;
         document.getElementById('playerArt').textContent = '🎧';
+        if (typeof window.v139SyncPodcastArt === 'function') window.v139SyncPodcastArt(item);
         setPlayerStatus('loading', savedSec > 5 ? `استكمال من ${formatTimeMMSS(savedSec)}...` : 'جاري تشغيل الحلقة...', false);
         playPauseBtn.textContent = '⏸';
         updateMediaSession(ep.title, item.name);
@@ -15863,7 +16315,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     if (palKey !== 'theme' && SHARE_PALETTES[palKey]) return SHARE_PALETTES[palKey];
     const cs = getComputedStyle(document.documentElement);
     const tid = document.documentElement.getAttribute('data-theme') || 'nabawi';
-    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade'].includes(tid);
+    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade', 'muscat-pearl'].includes(tid);
     const pick = (k, fb) => (cs.getPropertyValue(k) || '').trim() || fb;
     if (isLight) {
       return {
@@ -16866,13 +17318,15 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
 
 
 
-/* ===== MODULE: v12.0-dual-page-mushaf-full-station-art-auto-close-drawer.js ===== */
-(function initV12Suite() {
+
+
+/* ===== MODULE: v12.1-unified-dual-mushaf-spread-and-sidebar-tools-fix.js ===== */
+(function initV121Suite() {
 
   // --------------------------------------------------------------------------
   // 1. SHARE CARD STUDIO WITH BOTH IDEA 1 & IDEA 3 + ONE-TAP TOGGLE SWITCH
   // --------------------------------------------------------------------------
-  const V12_PALS = {
+  const V121_PALS = {
     theme: null,
     nabawi: { bg1: '#04231c', bg2: '#093f32', gold: '#e8c45a', accent: '#34d399', text: '#ffffff', quote: '#fef08a', muted: '#a7f3d0', isLight: false },
     royal:  { bg1: '#090b10', bg2: '#151b26', gold: '#f0b90b', accent: '#fde047', text: '#ffffff', quote: '#fef9c3', muted: '#cbd5e1', isLight: false },
@@ -16880,23 +17334,23 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     navy:   { bg1: '#0a1428', bg2: '#162447', gold: '#f6c860', accent: '#38bdf8', text: '#ffffff', quote: '#fef08a', muted: '#bae6fd', isLight: false }
   };
 
-  let v12ShareSt = { payload: null, mode: 'card', ratio: '1:1', pal: 'theme', styleIdea: 'idea1', showWatermark: true, fontDelta: 0 };
-  let v12LogoImg = null;
+  let v121ShareSt = { payload: null, mode: 'card', ratio: '1:1', pal: 'theme', styleIdea: 'idea1', showWatermark: true, fontDelta: 0, autoFit: false, useAppBg: true };
+  let v121LogoImg = null;
 
+  const V132_EMBEDDED_LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAMAAABlApw1AAADAFBMVEUNKCQMHRoPNS4NIB4AAAAnyJMq1pAbtakVRTcqSDQYq6YmuZQYZ1EahnMbmI0VV0kiuKUlpnYs5JBKVzMYeW/uuUYkl3EbppQ2UzclpooixKIbdFaRuWcctpuvuFkdlHTRtk0otXkSS0JqaDRNx4ePxW4ZiYRuuXT0tj1yx3bQqUZQt4suZkmlumNZYjdL1Yf8wkUqdlQVUT4Wa2WIeTYew5lOqodRpXJxp2wdw6UohVsmiGonm4ZpiFGtqVIHHiB4czmLqmNTh1Wqw2RVuHlxlldWyHuwmESoiThTd0pLmmySqFySgjuJl1DVpT1LiWZouIXlrDtKa0SKhEHDmTodhFopPChUlFly03u0kjouXEIl06Eqwn2atl4je2ZH44lnxoPUwlH/wT4epHdQ0n5ne0fkrUE8YT5JSCdCnYFumWKjjUEhraBmXS9n2oGEfkEfkV4+lFxhb0CAay6IvoCD0HPCnUQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADl+9eTAAABAHRSTlP/////AP///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAnCEvMQAAHLlJREFUeNrVnYlf27i2gGW5TpzYiQOJIQkEQsIaIOxDKaVQ1i5039vpTGe/b+Yub//735FkW5Itb6H3d+dpZphskPPpLDo6ki10K0PT/kUti2zoTyp7Zgr055Y+nQH9+cVPRkD/H8RPQkD/RPF18p+u/3MR0NcWP5AY/q+/RZouvff1EdDXk1+nTej/t7t/Sf3UjQnQVxFfF5rXz0j7y4e/+W8EH6Jv3oQhHWB06TUurk7kf/1A15EeaTLtjQnQqPLr8Y28idCDp/+lwf8Q0pPbDQnQaPLrIkEUBiGtPnj6Nw0F7SsiJAFk6Xje/1Qw+gxFmrb74kX/GMU2XYK6AQHKI3+or6kMavnBgl4s76Lk5v8ZEULPS4Ayy69HhYd+PEZq+fUHyy+eogxNZUqpSlEDZHNb5NlOStMAwO0HTqDV32ZAEVWQlQBlkz/U+entuO8uLy/XPYLjv3zQM6lCO2Yjhcrv1AQoXn7+e3pu+RF6SwCWTzA6PtZQf7OvZbQm5TCXQICyKCDwNpRVfGi7mwCwObju93efbg6y/Y4eZuBBLw0giwGhfO0DIVj+cXPT/dEtZf0lz8u0qFvHECC1/LroTPpoAOjB5o8Ewd0clI7z/WYAICZSaoIYAG51+sjyI1R/TQAGuzj3b3rfqszTVQBarM/kdl5Zjt3NzZO8v8Pirt/5enwwigdQBf9R5IdgurlZPx7pV4MvF4xBjwNID/9otPb2yu1evR3td3U2qZOkVhBkAUCjyl/q/tCFf0cmOGaWn6gClCC/J76GRm3Xm11oPxyhkXWQklNkAxi9XXUpwJOR/4DvxXoiQJL4ZHLLfGqU73/1AwU4Ob4BwbGWNGNIA/BzfW1UH4A2M/N2dPnTagAJAP5IODoARvUZ2koIj0yAYtI7ASB25kiSWzoAjOoGnvyE4AYq8JUQowJ0K2HWrt3IiR+e+QDrQ3QDBJRkRWoAscgz6hfjC5B/nYq/vn52hG+igwQVJAOg0QAwSPvy8xmT/Ohsen16euH+b2hET0h2g3iAkfufiN98fLb+eX3m89k0xkR+aAsXJfomHokgqEBFAeLjz+jiX5ydUaE/nzUR+o09nl5YOC2x90fy5LgSEoqp/TATEvLbjJETgv/FwgJIS2V+SQR+yB5PLy2sjIgg6iAVICJ/vt4vvVsgbfoCJF44ZUynQLD0bmlhaWll5dRE+Z1BRyiHBlh1I78FUeN5t/I/KytgLGtE/gtf1HcLSyu3105XVgjCO3M0LeQD0HL3PxF///37lZX3K+9wickfiEkIlkzz0crK5eWXywmCkFMNsU6AlAFIG8F/zXee+CWtRKzoVOzndyvQ96Zmnl7OX17Ozx/ifHakZ9cAsZzj3PEfhNm6/Pvl5d/fvyuh4+YKmNEp7WUWNuHH6QrRgYbMO/PQNua3RvCELAB83Msnv3n+/c+XGz//B3HREsi/8pAKTwHYT0JwTmQ2JyjCGP46BFEA9sF88q9tfP/zxsYYdU8MxvKeyB8gMII7X84v96lGtsc25o0Nw8lLoDQipF54yRN8MNr6fmPj+8s19mT//cr7U1l4j2D+fGOCjcVrcwXDmF8bwZEj5SGkXsHI1f9b3xcK3zOTgCd/X3m/r5Af5H4ElrPG/AJPAMHGCARpAPkzOIxskH/8DvIku7xcOTexEsA8n5+nbkDkPgSCgmdF+AY2hG5YxQWxClR+T8itjUuvlxUEaxvzG1uIOTbaAgJjJD/+mgAgyNw4lx/j88uf92Pkh7Y/Pz8W4IAOChM++NcEyJHAwTdPgfxjiPdxvALI2xBAneDtMVCBM4ojJwJkkR3zB/jb8ULBDAAmNn4+xwltbn4j0BYyAWAsZ16UDJC3jAjfbYMCtniXn29wAVUqgOATqAvr4AaFEVQQC+AZkJ65/0GisfHxAh+yzI2NBAuiPm4YJh+jDeoFkT+ch2AEAFF+CEHjEzxrsAFgO8GCkMP6nPktVYiFFV2Tw4aQ0oczSY89C+JeCR1cMMwkHwCzL9gCcIG5MfODjN6QaEJ5VyHujBcMzL95a7zwLU5sALDl9zR144Kdt+wn13pRaBjO7L8maRhcYM4MGr5TKBjbZkJzQOI7mD+3DOPQ+1PZvThOAzkAIDOD6JnQjNxtKms0Cq3kj2ZCqQC5KQpTCI8USUcFeAMA41Ir3KDl0QCS61vhMJoH4M4UaTa0qSnv4ZT32GZNfGwLD0Otks+E4jSQJ4gSE4IUKFOwFccNdRsr5DAhmvDfHADPiUlcfDs6Sv0ImvgEOVEOD5CGgtEA6DRgPJjGYBRH8vDs7KXwHh8ChdfI1MYwg6kNzqICFUCeFWGWFUDbMp3tcDO3HbvHZCNrHD6BaTs9OhSw1uuxRyZxgCCrxhnTiViAHHkESSMK6thjHLJ84he6RrPOSizmoaUMrORFGwX6yRtH0UgGxAim1OLPTbH0tHRx9nlmfX368/qFyZJPey52DOAGlq1UrQZAuQDA+8bjxccPp9c/r0//tkZL6y+9/Nm2hCHOe1Q4RKKL5ExI0SjDGJ9ggcChmG6ySfva/bPp6bPHJYybjxcA4fZHzPJv+dNOiwQg7tDZYpGWCwA7Zpz8EMALcwrbws2LBbok44VSusJx0UQoEosQzIsnxMAU+mqcqoJUEzJh0rstq1YGiMbONSI+7XT/hdsL00tLS48+Rj8bApAitWMULJzmBKkA3oAlAOBkAJCW2sya+OLL23R9Zn8tDwAZoMduqgHip6TsI82E4wEQEX9pISQ+saqt2ytLS1++7H+URzLwgQmlBcHjWVK8q2QEiImiNNYbavGjAIiswSytRMT3EJa+PD+nixshAJUPsLJLgc5AEwuMyQAmDXrbgfxhoUIAa+dkIWZpK25CvHX+ZXV1ftVJAODfhGgJgGYZSQkpB1Ati80RBfh5oqJXZYCt+cvzePHZR0D++fmtBADM6xNYnyIqGBsZ4JgMtdSD/T+aCHBnY/5y/pGZmKGS9RmJQAEgJnRj8UYkA+gqAEwSzqCAjCOLLhIA2tqYB8nSE+wtssIUVL+iAN73eF9JkyU8GsAxjUA27Q7SL1PGt068E5uSXEltbX7esEwOMBv6o45lBVZLK0eFih6/WJYAQAv/ngF5Nay5WA2gMVL7x5na1rwVdLtCA5C0FuyAYKwQ9eNsANoYSdVMfz2CBiQjDoD01MZEJOw069BKkVrdhGEZTjyAIU5wtgu0gJoKEM2FtokB/XuQ6PoBKUYD0FFzpmzJ/Q9P6UUQ7uCPoew9pmX5w5fChCos9HhLzHQ4M3qKtbK0ZI4qAHu+i/yAFAPgsJKhIOPui+XlzU2X7L7fdN2nJ9IvHhqW1QsAIulFwaug+uXHsAq8HX3JANQD3nixU2lADIAlw3cKhlTVHQ6I7K+vr1331auBC21QF94GPzWmVKkEC7WyEVWiXiBsho0DICHIC6FsGQAAbBQLEDxgr5+4VGYTNV23hErwEJ72VSmQAgAcyvAWDpgS4NknORDpfCN1HAAdA97oXifQlEhYB0BhAJjZCHLsusvuqz4A4LrrNnFp4A5fAcGJ6MZGKwzAx0nkT/RxoAI5r46b1AshaIqFIC+WEQ82uCM6/hqFDwBpV+FOIN0JGP0Qv9wEgKbbpQBN3O92BR0cEpFkJ0aOwwOA5fkxs2aiEFvPBRBMA7gCeASaKHjTWAlgyn8bet0Fgx8SDTS7gxIudcnzercLMF5rGN5YFgCQXq8EEzWSBPEVTNCX8VO4rJLsA9SFbZEmGMNoWdQIRSERYED63wSAbgkA2A8AQP/Z7V75n/mOa6A94YVWsHTeScSPJ4IODCelqRrQQMjxb32zIyWsQAGsoDUnAiB8h9RGvK/uQ+AB+UHseyZYD/ww7wEFtCfd7jDQAOQLsgn5oUdQgemPx/Bee0pLBohaUNABJCfiCpjjAckDcMjek8Kh94F77oCKi+kIXCKPS8x0SoNABWQgMFqOMBKzbp6QVFDxbajSNoxJlAOAWpBvgqakALvAAxIDIOtK8K+nATD1EywnD+yZaeJXgRdMgXx0LCAm5P2x2U9e6KHPGm0h9DjG3p5lSutkiQCazaIOUwAJSIFusSWMaNSJ3xD552xf2leCq4YZwBl+8f+O3QKC9pSQC4EXWF5wZaOZZQQ5nbVntXkcEpc4lJN6bYJbEJgTiDzBbbPAF0rZfIPUeHmIvereK5mlEs/gvP4vmaZZutd9wkMl8QPL4okpGJFlGcHfngWAWV8GeNIWxrLUqsS34/5EwJsXB4MwoeEpESl8yEM0OOzMPWgzTyQzMp/QV+/N3BNetClBO6gsgj0JKoB3uQ3ZbavdQpkBqMwm4oOAP4hRDyg4IoAQf6ikM116yQAJQdTwPQXc8y4luCdyNdoEgEd/2+BeQENPMBT0CCtW1ddVANQFvvVdYFZYikETBWkaT01IymVKM90nzd/Wms0SlhaIS82Pax+bT9YlADIxEACoCuhTmn/NtjvtCg+kVtvRFQRKgDfCAhgxGj8GITJgFYRJAZsuSbYy88MRmwPJK9xMpqP1x9KnHUkDJPRY3gBH3K3d4bFzFmyooSsWi5UmNEYTOcGcHMGCRIHHhE1XPsDMk49rEQ3AUNBcW1t7sn5fjrBVWQOQ9ViBDTlGh8fOSlvyYn6FnADA15fIMGZ7F39RmX0XqJBqpTz1CCXZJr3mBH48JnbjNXj0eJ01GYA6Z0VMs0lHB06w1wEa7sWTKBkg0AA1lG1hFJgTwqZoQdSEQoMWeOtj0p4w2TGlMEsX9x/fhzYd0oAja4DYUHvC37M8edA58IO/0+7UJrFiKFYBSEEIfLgwy13AKDgSQMEKjViP149AZjAh2pofrj0twCtN8yhsQmYIwIG41Ar0DQC+F5tWRwpDSQDH24UCLyaBjIU3iG9XEntcUV4HADbYMvs5+XG5zqyILXWENYBbNRGAAMFsGfnq6BzMBmGo2KmZKbmQB6CRfDNIRed43CG1E7kaLc8kaRh9PH3x8OHDX45eUrkfuMtD+uDlEbz68PcIwF0ZALcsqxaEjHZnr+qb9WSxUwziaAqAPc5Xjmju4/kpyXHloBMFMO9PfybOejYDRtQsvV52T0rk0Tq7lul+FKAmAVTBCfyvcw46ncDuIwB6bDInAxheFEVeEBKrOHQTYgTg8cUTaEdNUtV6sbx8Df9vNo8uLn6/uLg9fb+UCMDiPRtIkNMRAKoEQIvVgB4GGIsDqKQCnGLmtSB/f3l5+QGpzjGfxqfTt0MAVUsGqAgAvTCArSWZkCZN6MMAfpEsA8CR6ctf311+sfy6TgmaaoCwBnwAFAUopgHEacDbnKrUgBEGKAEAC5r1+rD+4MfXy0+HQyI/ITCPlBrAcQDQ6XEAumq3SgBQSACQKpkyQFMAqH/YrQ+HrzcfvHjRH9aHVydUBR7AR1kDCgC2zBoG4D6QWJ2mAMH6tVfspj4QiUISwKOlUwC4TQCazd3NF38b9l+4uy+WAeB6c1DnAM+eP+IaCAHM1jpt2+uvKIAeW9yVAMg4YAV5EU936DgwhtUmtH26tHQbtECu+gT7H7juLviwezJwd/v1K3cwJGb1+38DgLn//PmznhoAg6/WfAAbAIRxQATQklZodGkk/slLfxAbiQ0LKzXwcQna7zD+Pjx9CaL2Xdf9AD78tP90c7ffJzgl0MHL04cEYPWbVX+pMgxAw70H0IDHsyJAj48DiYt8Jk2a/UScOy6t8RliLsQBHhGA23T+RYLQtTtwn/bBh/vgBv2TQde9IjbE5mgA8M2qN5GsSlEI9WqdYsf0fKACAP46Ny4DANazrVIK2SgiK52FMS8/pCXLKSXAPgHYN836sN8/Oek/dXd/dfuvf3zQf7D5ob/rXg0G9eFJfzgcvjTNbwDgmwmsArAPwGr8FT4S+nc8oXogP89G05ZZqd3r/nyAbrnwXCwUhsIAeAims0naYDjY3AUMAHg9fOBe/+HukhJ7t+sOKcCqGoB1OhbSH09ip1gO/CEGQJyREbv3QpYpVPxowc9S+sD++fnS831c2r2+fvXHHw8+9OvQ9b8CwK77FHz4ZNcddK9evfrHP34pJWiAyuyvi5rQ6UXPkvUGACzqCQDUjf2BgMX7IJvjYYgVupEKYPX83IuOJhuHd8kSB9gT+MLABT8eQCCio1g8AMSdIncBm3S6bzUVeNJIAxBGMoMPBBOC2aDQJJgDbH1ZPV99RMqgZOZCkof+r6571e/3f/0VhO/X75G0tEnnyv9GotCWCqBKXCBYWipOBj4M/lDmyWgqgEknLoIXWzhUNI6OA3f2KUDz9tIz0AAheO26130SQq8hBNX7J/Dys+dkIAOA1nc4CkCNpmZzF4DkQQ+CUFmIommFLZo/+KsD1GwcMZBWVAAkvBMNLD1/9palcteuezLsD//XvXKvvXwUAEwC0DL5wFXkf67CQo2fSAguQHxYGYTU6wM6Gb2CIoYlpHBs1Tao4kupBAUwb1MAQtAfXEE6REZh94Ssd1OAb0D0u6t3hVQiAIDsE0Ru+BbUgCd+3GE+jNIAhBUy0QkqYiA1xSp+GGCM6OH5MzofqPvtFcTOPpP/LQUw71p3pVzI/2sk7ndMbkGC2xIX2NEyA0AywZ2ALfYHdfuKEIhkgBYDWH3GJzR0TuB2B/6E5tkqAWgpAWgI4gogRlP0F+jNcllwAXVtVBMvwaKxM1jT8UMPTVDoKrSnkBDAfEsE8JXQhwHAq7LgR1GAwAfMSe4B8GNRGLn0nbhhLLR7nX9kVtwwyNer6KYDtvtCAWAQ33xEXdkvBoHp1Afdf/hFrn8jA3AMAMmXvUGMTmagz/2ARC2ooads/pYAHHF5n6ZAQYHGq+iiCMAYXTk9pJ1cChBKpavu0CsN9b5Z/Y5U42pRAISL1GlxMAgIYYdakFCbjr9+gC/UExt6o/kxQFi1pZsJC6x6JgHAE8vBaG11dQ3zsiixpKFXIcVrlrWGsV2r8TWNatH3geoBNSAWQ3s14rW6YEGTGGUA4ItMXujxxwW2cO5VG7dnZ82oCaHvDGsL4Z5lTZBlJQEBswKvie9aYGSoUavtoIgTI7NS6SFx/hWIjEMWhPT0i4B0U9hth6kKhF1U3g66kAk5IDq8OmFZDubFxaCwaGLbskjXwzTYUYwDfPO9F5ACBThFIQaFrkCJv4rpJ9GNsR96gv2X7NvkSX3LIk5gG1YrGJ1Z3wd1UILm1AQXkEbiYNconb1wm6nKMSgbgEZ323mO4++9C+2ODwGg7yyLpDiggu9Um/8OqeSoUqs1kAiwGLksfZF0uYNEBYgujLQsGqAZBN9z+pPBrhSRAWYlAFJahsk6eIFlR6/1Ad+l77b+2jJxBEC8qtgmEvPEQVZA+HJWFHc9t0bjfVCJoSlEsHlBCYDRIdsKZysIwHVb1PSrkgJ8AFE+OgSUsawALUYBSZdhERVYfBs4iUQtFNUAklRAizqE4FBe+zsE+QnUTq3WwskAVWYyOJMCIgDifgOiAr5HhGxlsKSLRChAS3RBsvBLtARjVc1q9Pwda06lBXKTgQQ8uCYpJwpAU/9GIMVO2AP0rAAItaRbV+DWp0+VqAZaSF5wgTSBCNpqg6h3G7bj7FTAauAxCfImgFTl2igFkP5soyj0OMWpZrwpQOi+TjSfEDY8YtsJ78KOAECeQwkwbrRqQms1MJW/WGzhNADkOKGA1NOzAmjS5eH6rLx3PLo9HwDuSnvCUQ8IWjT3Nu1Ki0G0qrZJV1xA/kl5dztSAfAv0qkBNXSUHUASEhvqCxDiNcAIag1vF2LPsW3HL4M2auVaK7Q7HymcWNy8CgZULuO4Ta9xt6gK+fFY/BWhUQBq51a7ZWOEuWrgszstkL8qBiCUDlCNjGF6GoCsAmpERkPLrgEiV4U68I6J/WuIca8xWSsWYQBA4QtblSYkzIRDBhS9TVUyABjRHvzjaPEamFBkDXaLmX6lsWPbdqNS/SsRv+ooPpoAwIawSZx8hyHFTcLkSGTs7RmzCQCzqstEsQ2hE2SG5v3466KDVbfiWUwAIBGo3EtWQBoAcYO9T+p7V7D5sTXL2xS/xBD1GtVWrUhbeXJxpye8tbPIG+Sd5ZhLKGEMK0o5hK66xZPyBkmSDmwil1oDbOsh6GjPIlsZrDZYieC3dJruJ8acrFoUWlksgIbbzqKjo2QFZLjDU2hwEK8wMCyj3QYvP2gfHBy0aZt1hODjAYhjr1OtFUNNzDwjV2qgZA9Qm1DG63JnyY6qSqQJrhpoILhdXq8Bn2hIjSRrlew3ZEi+z1yOswb0RruzZ2E97lYMIYDYUK/1ysL8PVV8LcPNIjMB6LbR2TN6qsv7uMFXRRNSXwyIsWLGlQSQfsNUeC3DcSEQXjsJd/hiwTQCoA5mNg2XOe/okQiQfq88vXLQ2bO1eMEkgJSbBes75TQj0pGeQwMZ7hCgNyB2TpLWak1KrVqtkv9o832gmtbSAPRYC9JQ/LEPyQBGpwMMexBHa2SbWDGulUlZMO4d4SMpbhx742k02sEVeuUTSA9xn21/Jo3Gd7JEQXOHBB71s8aoALdGU4E9y6L+LMg/6w8BDWL01UpMazQqNOgvsvgPLywCgPds0Un3AKQgiL3zdyqCzu7rjqH/abpNj4Ezi8UDJ+GmXxpZOsX+DTU1ki7jLHdojT94TQXAz6jLcO9gvdLutINbu5Chq6JjIerIJUOSfFaDi7adYjnNctLk1+LPHxAPgEhqptUJdvbTrQKTCQETkwlKcIU4mW+ZNxI/1oQCAj1TSlGs+DXUXqdTtPW4sYFOsXpCwSFDCpFybF/CGRz+/WtTEartTqfilcZ1ogIzboDuBXkbjHKL5fg0NDNA+AwOPXIWWwYA3Op0Dqr0bt5INzuTciFQ/KBvM2xWUC5XcVbx9dhj1UIA4YODYg89FL8EJi6dgw6rH2kNYZdSqHGbwTvlTPKjtIMfIwfp6KpzsVKDHJ48oEqgn6sWyZ7zGPmrNAA7tFySXf6kw5hQ8mlwuvJq9ahxQG7XKXYqJnyOTCQjBJgtdNEI1VukuUNjxBmMAuBW/Al+0mlASV/lgBlBHlF1sGZ2iuAH8lRHp/KXTR3mlFT8qpMl/qPkI41vpQIEHYBQqhk1KMLB5A4ZzuAfqSLbY5N38iG6fLGDM8VPGUB5oprqQLXw8Vl66BKbBIQiRTDJXiVxf5JNxG7gRpmJ38AZD3nMcMKp+kg7XTmupX6lh1CcpElbsFuJjl+QtU0S6YvV1N7XBetPOE5NSzhUMHycX9abuOnYhoR0EpyA9LVPQOUnPQ8vQtaZGpZjsmc9z6mI4aNeM1dbNNSrENlpvYcS6J78pFV6KIPtqwfg5GMdb2kJOhDOscmUOpqVosdQdDTN9uQnpq9nqp4o42fKwZrJBMJZ4Zl8gSJQhy1jUxA/m+eiTOcu30oHCP6AdAJJxrIRqYCWyzAeVJn8i71sva+jjKdGZzneV3E6buZbGurInixPTlLp4YGDsoiPsh/cPcIBy4IOUJZDFjRcLZM6C8i/mDXu+7FC0H72A5azEUQOLI5bwCSvVRhBI4/0+fo/7ZBxXTXXl1bFkzXRmKxWJ2NnXd7v6vLRyvnkz33Me85CdqNazVDw8Y/nznjee8I59TET5JRzW9nZ0eJTbkWLFaRcxdYj88XMR9bfSgK4lbP745pPoWHJf/k562F7zyx+SP4IQC4rSmUhC1RRD83hranyRwHyE4QhpGOl9WiAuYH0UfkVAKMhaEqL+JpdrxRfDTAagVJw6ZDyG0geK78a4CYICpP6KsKrxY8FuDHCV29xcsYC/LkQ4qVMAPjzICTJmAjwp2BIETAN4F9KkUW2/wMHNga1KaD4DQAAAABJRU5ErkJggg==";
   function loadLogoOnce(cb) {
-    if (v12LogoImg && v12LogoImg.complete && v12LogoImg.naturalWidth > 0) { cb(v12LogoImg); return; }
+    if (v121LogoImg && v121LogoImg.complete && v121LogoImg.naturalWidth > 0) { cb(v121LogoImg); return; }
     const im = new Image();
-    im.crossOrigin = 'anonymous';
-    im.onload = () => { v12LogoImg = im; cb(im); };
+    im.onload = () => { v121LogoImg = im; cb(im); };
     im.onerror = () => cb(null);
-    im.src = './icons/logo-branded.png';
+    im.src = V132_EMBEDDED_LOGO;
   }
 
   function pickPal(k) {
-    if (k !== 'theme' && V12_PALS[k]) return V12_PALS[k];
+    if (k !== 'theme' && V121_PALS[k]) return V121_PALS[k];
     const cs = getComputedStyle(document.documentElement);
     const tid = document.documentElement.getAttribute('data-theme') || 'nabawi';
-    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade'].includes(tid);
+    const isLight = ['light', 'parchment', 'azhar-marble', 'mughal-jade', 'muscat-pearl'].includes(tid);
     const g = (v, fb) => (cs.getPropertyValue(v) || '').trim() || fb;
     return isLight
       ? { bg1: g('--bg-sidebar', '#faf6ee'), bg2: g('--bg-card', '#efe5d3'), gold: '#9a5b08', accent: g('--accent', '#047857'), text: '#0f172a', quote: '#7c2d12', muted: '#475569', isLight: true }
@@ -16919,6 +17373,9 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     if (gm) { if (!grade) grade = gm[1].trim(); body = body.replace(grx, '').replace(/[.،\s]+$/, '').trim(); }
     let foot = String(p.footer || '').replace(/(?:📻\s*)?(?:تطبيق\s*)?يونس\s*راديو/g, '').replace(/^\s*[•\-—|]+\s*|\s*[•\-—|]+\s*$/g, '').trim();
     if (/^الراوي\s*:\s*(?:رياض|صحيح|سنن|مسند|الأربعون|كتاب)/.test(foot)) foot = foot.replace(/^الراوي\s*:/, 'المصدر:');
+    if (hdr && foot && (foot.includes(hdr) || hdr.includes(foot))) {
+      hdr = /آية|سورة/.test(foot + body) ? 'آية كريمة' : 'أثر وفائدة';
+    }
     return { hdr, body, grade, foot };
   }
 
@@ -16964,7 +17421,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     ctx.globalAlpha = 1;
 
     let medalBotY = isStory ? 275 : 210;
-    if (v12ShareSt.showWatermark) {
+    if (v121ShareSt.showWatermark) {
       const medR = isStory ? 74 : 62;
       const medY = isStory ? 185 : 132;
       ctx.save();
@@ -16976,14 +17433,15 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       ctx.fill(); ctx.stroke();
 
       if (logoImg) {
-        const imSz = medR * 1.42;
+        const imSz = medR * 1.66;
         ctx.save();
         ctx.beginPath();
-        ctx.arc(cx, medY - 4, medR - 5, 0, Math.PI * 2);
+        ctx.arc(cx, medY, medR - 4, 0, Math.PI * 2);
         ctx.clip();
-        ctx.drawImage(logoImg, cx - imSz / 2, medY - 4 - imSz / 2, imSz, imSz);
+        ctx.drawImage(logoImg, cx - imSz / 2, medY - imSz / 2, imSz, imSz);
         ctx.restore();
       }
+      ctx.restore();
 
       ctx.direction = 'rtl';
       ctx.textAlign = 'center';
@@ -17018,17 +17476,28 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     ctx.fillText(hdrText, cx, medalBotY + 37);
     ctx.restore();
 
-    const availTop = medalBotY + 72;
-    const availBot = H - (info.foot ? (isStory ? 195 : 145) : (isStory ? 120 : 95));
-    const availH = availBot - availTop - (info.grade ? 76 : 0);
-    const maxW = W - 180;
+    const availTop = medalBotY + 66;
+    const availBot = H - (info.foot ? (isStory ? 185 : 138) : (isStory ? 115 : 90));
+    const availH = availBot - availTop - (info.grade ? 72 : 0);
+    const maxW = W - 116;
 
-    let fs = (info.body.length < 75 ? (isStory ? 78 : 70) : (info.body.length < 160 ? (isStory ? 62 : 54) : (isStory ? 48 : 42))) + v12ShareSt.fontDelta * 5;
-    fs = Math.max(28, Math.min(90, fs));
-    let lines = wrapQuoteLines(ctx, info.body, fs, maxW);
-    while (lines.length * (fs * 1.7) > availH && fs > 28) {
-      fs -= 3;
+    let fs;
+    let lines;
+    if (v121ShareSt.autoFit) {
+      fs = isStory ? 142 : 132;
       lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      while (lines.length * (fs * 1.54) > availH * 0.92 && fs > 30) {
+        fs -= 2;
+        lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      }
+    } else {
+      fs = (info.body.length < 75 ? (isStory ? 84 : 76) : (info.body.length < 160 ? (isStory ? 66 : 58) : (isStory ? 50 : 44))) + v121ShareSt.fontDelta * 6;
+      fs = Math.max(26, Math.min(136, fs));
+      lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      while (lines.length * (fs * 1.58) > availH && fs > 26) {
+        fs -= 2;
+        lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      }
     }
 
     const lineH = Math.round(fs * 1.7);
@@ -17079,7 +17548,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
     ctx.globalAlpha = 1;
 
-    if (v12ShareSt.showWatermark && logoImg) {
+    if (v121ShareSt.showWatermark && logoImg) {
       ctx.save();
       ctx.globalAlpha = pal.isLight ? 0.12 : 0.14;
       const wmSz = isStory ? 560 : 460;
@@ -17094,17 +17563,28 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     ctx.fillStyle = pal.gold;
     ctx.fillText(info.hdr || 'تذكرة إيمانية', cx, topY);
 
-    const availTop = topY + 48;
-    const availBot = H - (isStory ? 235 : 185);
-    const availH = availBot - availTop - (info.grade ? 70 : 0);
-    const maxW = W - 150;
+    const availTop = topY + 42;
+    const availBot = H - (isStory ? 215 : 168);
+    const availH = availBot - availTop - (info.grade ? 68 : 0);
+    const maxW = W - 110;
 
-    let fs = (info.body.length < 75 ? (isStory ? 82 : 74) : (info.body.length < 160 ? (isStory ? 66 : 58) : (isStory ? 52 : 45))) + v12ShareSt.fontDelta * 5;
-    fs = Math.max(30, Math.min(94, fs));
-    let lines = wrapQuoteLines(ctx, info.body, fs, maxW);
-    while (lines.length * (fs * 1.72) > availH && fs > 30) {
-      fs -= 3;
+    let fs;
+    let lines;
+    if (v121ShareSt.autoFit) {
+      fs = isStory ? 148 : 138;
       lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      while (lines.length * (fs * 1.54) > availH * 0.92 && fs > 30) {
+        fs -= 2;
+        lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      }
+    } else {
+      fs = (info.body.length < 75 ? (isStory ? 88 : 80) : (info.body.length < 160 ? (isStory ? 70 : 62) : (isStory ? 54 : 46))) + v121ShareSt.fontDelta * 6;
+      fs = Math.max(28, Math.min(142, fs));
+      lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      while (lines.length * (fs * 1.6) > availH && fs > 28) {
+        fs -= 2;
+        lines = wrapQuoteLines(ctx, info.body, fs, maxW);
+      }
     }
 
     const lineH = Math.round(fs * 1.72);
@@ -17134,43 +17614,127 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       ctx.font = '800 28px Cairo, Tahoma, sans-serif';
       ctx.fillText(info.foot, W - 82, botY);
     }
-    if (v12ShareSt.showWatermark) {
-      const stSz = 68;
-      const sx = 82 + stSz / 2;
+    if (v121ShareSt.showWatermark) {
+      const stSz = 82;
+      const sx = 76 + stSz / 2;
+      const sy = botY - 12;
+      ctx.save();
+      ctx.fillStyle = pal.isLight ? '#ffffff' : '#06211c';
+      ctx.strokeStyle = pal.gold;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(sx, sy, stSz / 2 + 3, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
       if (logoImg) {
-        ctx.save();
         ctx.beginPath();
-        ctx.arc(sx, botY - 10, stSz / 2, 0, Math.PI * 2);
+        ctx.arc(sx, sy, stSz / 2, 0, Math.PI * 2);
         ctx.clip();
-        ctx.drawImage(logoImg, sx - stSz / 2, botY - 10 - stSz / 2, stSz, stSz);
-        ctx.restore();
+        ctx.drawImage(logoImg, sx - stSz / 2, sy - stSz / 2, stSz, stSz);
       }
+      ctx.restore();
       ctx.textAlign = 'left';
       ctx.fillStyle = pal.gold;
-      ctx.font = '900 24px Cairo, Tahoma, sans-serif';
-      ctx.fillText('يونس راديو', sx + stSz / 2 + 12, botY - 2);
+      ctx.font = '900 26px Cairo, Tahoma, sans-serif';
+      ctx.fillText('يونس راديو', sx + stSz / 2 + 16, sy + 8);
     }
   }
 
-  function drawV12Card(payload, logoImg) {
-    const isStory = v12ShareSt.ratio === '9:16';
+  let _v137BgImgCache = { url: '', img: null };
+
+  function getActiveAppBgUrlForShare() {
+    const bgId = localStorage.getItem('younis_v10_bg_id') || 'theme';
+    if (bgId === 'theme') return '';
+    if (bgId === 'custom') return localStorage.getItem('younis_v10_bg_custom') || '';
+    const bgLayer = document.getElementById('v10BgLayer');
+    const rawBg = bgLayer ? (bgLayer.style.backgroundImage || '') : '';
+    const m = rawBg.match(/url\(["']?([^"')]+)["']?\)/i);
+    if (m && m[1]) return m[1];
+    return '';
+  }
+
+  function loadActiveAppBgForCanvas(cb) {
+    if (!v121ShareSt.useAppBg) { cb(null); return; }
+    const url = getActiveAppBgUrlForShare();
+    if (!url) { cb(null); return; }
+    if (_v137BgImgCache.url === url && _v137BgImgCache.img && _v137BgImgCache.img.complete && _v137BgImgCache.img.naturalWidth > 0) {
+      cb(_v137BgImgCache.img);
+      return;
+    }
+    const im = new Image();
+    let settled = false;
+    const fin = (res) => { if (!settled) { settled = true; cb(res); } };
+    if (!url.startsWith('data:')) {
+      im.crossOrigin = 'anonymous';
+    }
+    im.onload = () => {
+      if (im.naturalWidth > 20 && im.naturalHeight > 20) {
+        _v137BgImgCache = { url, img: im };
+        fin(im);
+      } else {
+        fin(null);
+      }
+    };
+    im.onerror = () => fin(null);
+    setTimeout(() => fin(null), 4500);
+    im.src = url;
+  }
+
+  function drawImageCover(ctx, img, W, H) {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return;
+    const scale = Math.max(W / iw, H / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const dx = (W - dw) / 2;
+    const dy = (H - dh) / 2;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
+  function drawV121Card(payload, logoImg, bgImg) {
+    const isStory = v121ShareSt.ratio === '9:16';
     const W = 1080, H = isStory ? 1920 : 1080;
-    const pal = pickPal(v12ShareSt.pal);
+    const basePal = pickPal(v121ShareSt.pal);
+    const hasPhotoBg = !!(v121ShareSt.useAppBg && bgImg && bgImg.naturalWidth > 0);
+    // Force high-contrast legible light typography & warm gold accents over real photo backgrounds
+    const pal = hasPhotoBg
+      ? { ...basePal, text: '#ffffff', quote: '#fef3c7', gold: '#f3cb65', muted: '#e2e8f0', isLight: false }
+      : basePal;
     const info = parseShareContent(payload || {});
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
 
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, pal.bg1);
-    bg.addColorStop(0.5, pal.bg2);
-    bg.addColorStop(1, pal.bg1);
+    bg.addColorStop(0, basePal.bg1);
+    bg.addColorStop(0.5, basePal.bg2);
+    bg.addColorStop(1, basePal.bg1);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    drawOctagonPattern(ctx, W, H, pal.gold, pal.isLight ? 0.055 : 0.05);
+    if (hasPhotoBg) {
+      ctx.save();
+      drawImageCover(ctx, bgImg, W, H);
+      // Soft dark atmospheric gradient + vignette so mosque architecture shines while text stays 100% crisp
+      const scrim = ctx.createLinearGradient(0, 0, 0, H);
+      scrim.addColorStop(0, 'rgba(3, 12, 11, 0.72)');
+      scrim.addColorStop(0.45, 'rgba(4, 15, 13, 0.56)');
+      scrim.addColorStop(0.75, 'rgba(4, 14, 12, 0.64)');
+      scrim.addColorStop(1, 'rgba(3, 10, 9, 0.84)');
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, W, H);
 
-    if (v12ShareSt.styleIdea === 'idea3') {
+      const vig = ctx.createRadialGradient(W / 2, H / 2, W * 0.18, W / 2, H / 2, Math.max(W, H) * 0.72);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, 'rgba(0, 0, 0, 0.42)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    } else {
+      drawOctagonPattern(ctx, W, H, pal.gold, pal.isLight ? 0.055 : 0.05);
+    }
+
+    if (v121ShareSt.styleIdea === 'idea3') {
       drawIdea3Card(ctx, W, H, isStory, pal, info, logoImg);
     } else {
       drawIdea1Card(ctx, W, H, isStory, pal, info, logoImg);
@@ -17186,23 +17750,24 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     btn.id = 'v114IdeaSwitchBtn';
     btn.className = 'btn btn-sm v114-idea-btn';
     const syncLbl = () => {
-      btn.textContent = v12ShareSt.styleIdea === 'idea1'
+      btn.textContent = v121ShareSt.styleIdea === 'idea1'
         ? '✨ نمط 1: ميدالية علوية (تبديل لـ 3)'
         : '🏷️ نمط 3: ختم بالزاوية (تبديل لـ 1)';
     };
     syncLbl();
     btn.onclick = () => {
-      v12ShareSt.styleIdea = v12ShareSt.styleIdea === 'idea1' ? 'idea3' : 'idea1';
+      v121ShareSt.styleIdea = v121ShareSt.styleIdea === 'idea1' ? 'idea3' : 'idea1';
       syncLbl();
-      refreshV12SharePreview();
+      refreshV121SharePreview();
     };
     ctrls.appendChild(btn);
   }
 
-  function refreshV12SharePreview() {
-    if (!v12ShareSt.payload) return;
+  function refreshV121SharePreview() {
+    if (!v121ShareSt.payload) return;
     ensureIdeaSwitcherButton();
-    const isCard = v12ShareSt.mode === 'card';
+    if (typeof window.v133BindShareFontSlider === 'function') window.v133BindShareFontSlider();
+    const isCard = v121ShareSt.mode === 'card';
     const stage = document.getElementById('v112ShareCardStage');
     const txtBox = document.getElementById('sharePreviewBox');
     const ctrls = document.getElementById('v112ShareControls');
@@ -17218,30 +17783,46 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     if (saveBtn) saveBtn.style.display = isCard ? 'inline-flex' : 'none';
     if (mainLbl) mainLbl.textContent = isCard ? 'مشاركة البطاقة الآن' : 'مشاركة النص الآن';
 
+    if (typeof window.v137EnsureShareAppBgToggle === 'function') window.v137EnsureShareAppBgToggle();
     if (isCard) {
       loadLogoOnce((im) => {
-        const c = drawV12Card(v12ShareSt.payload, im);
-        const imgEl = document.getElementById('v112SharePreviewImg');
-        if (imgEl) {
-          imgEl.src = c.toDataURL('image/png');
-          imgEl.className = v12ShareSt.ratio === '9:16' ? 'is-story' : 'is-square';
-        }
+        loadActiveAppBgForCanvas((bgIm) => {
+          const imgEl = document.getElementById('v112SharePreviewImg');
+          if (!imgEl) return;
+          try {
+            const c = drawV121Card(v121ShareSt.payload, im, bgIm);
+            imgEl.src = c.toDataURL('image/png');
+            imgEl.className = v121ShareSt.ratio === '9:16' ? 'is-story' : 'is-square';
+          } catch (err) {
+            const cFallback = drawV121Card(v121ShareSt.payload, im, null);
+            imgEl.src = cFallback.toDataURL('image/png');
+            imgEl.className = v121ShareSt.ratio === '9:16' ? 'is-story' : 'is-square';
+          }
+        });
       });
     }
   }
 
-  async function doV12Share(forceSave = false) {
-    const p = v12ShareSt.payload; if (!p) return;
+  async function doV121Share(forceSave = false) {
+    const p = v121ShareSt.payload; if (!p) return;
     const plain = p.plainText || `${p.body || ''}\n— ${p.footer || 'يونس راديو'}`;
-    if (v12ShareSt.mode === 'text' && !forceSave) {
+    if (v121ShareSt.mode === 'text' && !forceSave) {
       if (typeof closeModal === 'function') closeModal('shareSheetModal');
       if (window.AndroidBridge && window.AndroidBridge.shareText) { try { window.AndroidBridge.shareText(plain); return; } catch {} }
       if (navigator.share) { try { await navigator.share({ title: p.header || 'يونس راديو', text: plain }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
       try { await navigator.clipboard.writeText(plain); showToast('تم نسخ النص 📋'); } catch {}
       return;
     }
-    const c = await new Promise(res => loadLogoOnce(im => res(drawV12Card(p, im))));
-    const fname = (p.filename || 'younis-card.png').replace(/\.png$/i, '') + `-${v12ShareSt.styleIdea}` + (v12ShareSt.ratio === '9:16' ? '-story.png' : '.png');
+    const c = await new Promise(res => loadLogoOnce(im => loadActiveAppBgForCanvas(bgIm => {
+      try {
+        const cv = drawV121Card(p, im, bgIm);
+        cv.toDataURL('image/png'); // verify non-tainted before returning
+        res(cv);
+      } catch {
+        res(drawV121Card(p, im, null));
+      }
+    })));
+    const fname = (p.filename || 'younis-card.png').replace(/\.png$/i, '') + `-${v121ShareSt.styleIdea}` + (v121ShareSt.ratio === '9:16' ? '-story.png' : '.png');
     if (typeof closeModal === 'function') closeModal('shareSheetModal');
     if (forceSave) {
       const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = fname; a.click();
@@ -17261,22 +17842,24 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = fname; a.click();
   }
 
-  window.v8OpenShareSheet = function v12OpenShareStudio(payload) {
-    v12ShareSt.payload = payload || {};
-    v12ShareSt.fontDelta = 0;
+  window.v8OpenShareSheet = function v121OpenShareStudio(payload) {
+    v121ShareSt.payload = payload || {};
+    v121ShareSt.fontDelta = 0;
+    v121ShareSt.autoFit = false;
+    v121ShareSt.useAppBg = (v121ShareSt.pal === 'theme') && Boolean(getActiveAppBgUrlForShare());
     const prev = document.getElementById('sharePreviewBox');
     if (prev) prev.textContent = payload.plainText || payload.body || '';
     const lbl = document.querySelector('.v112-sign-toggle span');
     if (lbl) lbl.textContent = 'إظهار شعار يونس راديو';
     document.getElementById('shareSheetModal')?.classList.add('open');
     ensureIdeaSwitcherButton();
-    refreshV12SharePreview();
+    refreshV121SharePreview();
   };
 
   // --------------------------------------------------------------------------
   // 2. STATION & QURRA ARTWORK (FULL-BLEED COVER FIT + RICH UNIQUE BADGES)
   // --------------------------------------------------------------------------
-  const STATION_ART_CACHE_KEY = 'younis_v12_station_art_cache';
+  const STATION_ART_CACHE_KEY = 'younis_v121_station_art_cache';
   let stationArtCache = {};
   try { stationArtCache = JSON.parse(localStorage.getItem(STATION_ART_CACHE_KEY) || '{}') || {}; } catch {}
 
@@ -17412,6 +17995,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
   }
 
   function enhanceStationCoversNow() {
+    if (typeof window.v134EnhanceAllStationArt === 'function') { window.v134EnhanceAllStationArt(); return; }
     document.querySelectorAll('#stationsContainer .station-card').forEach(card => {
       const nameEl = card.querySelector('.station-name');
       const fb = card.querySelector('.v11-cover-art-fallback');
@@ -17469,7 +18053,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     pumpStationArtQueue();
   }
 
-  const POD_ART_KEY = 'younis_v12_pod_art_cache';
+  const POD_ART_KEY = 'younis_v121_pod_art_cache';
   let podArtCache = {};
   try { podArtCache = JSON.parse(localStorage.getItem(POD_ART_KEY) || '{}') || {}; } catch {}
 
@@ -17570,7 +18154,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
   }
 
   // --------------------------------------------------------------------------
-  // 5. MUSHAF DUAL-PAGE SPREAD ("صفحتان متقابلتان") FOR DESKTOP / TV + TAFSIR + FULL-HEIGHT PAPER
+  // 5. UNIFIED DUAL-PAGE MUSHAF BOOK SPREAD ("صفحتان متقابلتان") + TAFSIR
   // --------------------------------------------------------------------------
   const DUAL_SPREAD_KEY = 'younis_v12_mushaf_dual_spread';
   const mushafCompanionCache = {};
@@ -17579,9 +18163,17 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     return localStorage.getItem(DUAL_SPREAD_KEY) === '1' && window.innerWidth >= 880;
   }
 
+  function syncPaperThemeClasses(primaryCanvas, companionPane) {
+    if (!primaryCanvas || !companionPane) return;
+    ['warm-paper', 'mushaf-bg-cream', 'mushaf-bg-night', 'mushaf-bg-white', 'v112-mushaf-oled'].forEach(cls => {
+      if (primaryCanvas.classList.contains(cls)) companionPane.classList.add(cls);
+      else companionPane.classList.remove(cls);
+    });
+  }
+
   function wireInstantAyahTafsirOnCanvas(canvas) {
-    if (!canvas || canvas.dataset.v12TafsirBound) return;
-    canvas.dataset.v12TafsirBound = '1';
+    if (!canvas || canvas.dataset.v121TafsirBound) return;
+    canvas.dataset.v121TafsirBound = '1';
     canvas.addEventListener('dblclick', (e) => {
       const span = e.target.closest ? e.target.closest('.ayah-clickable') : null;
       if (!span) return;
@@ -17597,8 +18189,9 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     });
   }
 
-  async function renderCompanionPage(pageNum, targetBox) {
+  async function renderCompanionPage(pageNum, targetBox, primaryCanvas) {
     if (!targetBox || pageNum < 1 || pageNum > 604) return;
+    syncPaperThemeClasses(primaryCanvas, targetBox);
     targetBox.innerHTML = `<div style="text-align:center;padding:30px;opacity:0.7;">⏳ جاري تحميل صفحة ${pageNum}...</div>`;
     try {
       let data = mushafCompanionCache[pageNum];
@@ -17614,13 +18207,15 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         const sNum = a.surah?.number || 1;
         const aNum = a.numberInSurah || 1;
         const txt = (a.text || '').replace(/بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ\s*/u, '');
+        const cleanSurah = (a.surah?.name || '').replace(/^سورة\s+/u, '');
         const surahBanner = aNum === 1
-          ? `<div class="mushaf-surah-banner" style="margin:10px 0;padding:7px 14px;border-radius:10px;text-align:center;font-weight:800;font-size:0.72em;border:1px solid rgba(180,130,50,0.45);">سُورَةُ ${a.surah?.name || ''}</div>`
+          ? `<div class="mushaf-surah-ornament" style="margin:10px 0;padding:7px 14px;border-radius:10px;text-align:center;font-weight:800;font-size:0.72em;">سُورَةُ ${cleanSurah}</div>`
           : '';
         return `${surahBanner}<span class="ayah-clickable" data-msurah="${sNum}" data-mayah="${aNum}" title="انقر مرتين أو اضغط مطوّلاً للتفسير">${txt} <span class="ayah-num-badge">${aNum}</span></span>`;
       }).join(' ');
+      const firstSurahClean = (data[0]?.surah?.name || '').replace(/^سورة\s+/u, '');
       targetBox.innerHTML = `
-        <div class="v12-companion-header">صفحة ${pageNum} • ${data[0]?.surah?.name || ''}</div>
+        <div class="v12-companion-header">صفحة ${pageNum} • سورة ${firstSurahClean}</div>
         <div class="v12-companion-ayahs">${htmlAyahs}</div>
         <div class="mushaf-page-footer-num">— صفحة ${pageNum} من 604 —</div>
       `;
@@ -17630,7 +18225,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     }
   }
 
-  function enhanceMushafV12() {
+  function enhanceMushafV121() {
     const panel = document.getElementById('mushafPanel');
     const canvas = document.getElementById('mushafPageCanvas');
     const sheet = document.querySelector('#mushafPanel .v112-fs-hud-sheet');
@@ -17644,7 +18239,6 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       };
     }
 
-    // Add "صفحتان متقابلتان" toggle button in Mushaf controls bar
     const mBar = document.querySelector('.mushaf-compact-bar');
     if (mBar && !document.getElementById('v12DualSpreadBtn')) {
       const dBtn = document.createElement('button');
@@ -17661,7 +18255,7 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         const next = localStorage.getItem(DUAL_SPREAD_KEY) !== '1';
         localStorage.setItem(DUAL_SPREAD_KEY, next ? '1' : '0');
         syncSpreadBtn();
-        enhanceMushafV12();
+        enhanceMushafV121();
       };
       mBar.appendChild(dBtn);
     }
@@ -17684,7 +18278,6 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       canvas.insertBefore(bodyDiv, footerEl);
     }
 
-    // Dual-page spread on wide/TV screens (when enabled & page < 604)
     let spreadWrap = panel.querySelector('.v12-mushaf-spread-wrap');
     if (isDualSpreadActive() && pNum >= 1 && pNum < 604) {
       panel.classList.add('v12-dual-spread-active');
@@ -17698,10 +18291,10 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
         leftPane = document.createElement('div');
         leftPane.className = 'v12-spread-left mushaf-page-canvas';
       }
-      // Keep primary page on right (RTL) and next page on left
+      syncPaperThemeClasses(canvas, leftPane);
       if (spreadWrap.firstChild !== canvas) spreadWrap.appendChild(canvas);
       if (spreadWrap.children[1] !== leftPane) spreadWrap.appendChild(leftPane);
-      renderCompanionPage(pNum + 1, leftPane);
+      renderCompanionPage(pNum + 1, leftPane, canvas);
     } else {
       panel.classList.remove('v12-dual-spread-active');
       if (spreadWrap) {
@@ -17715,19 +18308,34 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     }
   }
 
+  // --------------------------------------------------------------------------
+  // 6. SIDEBAR "أدوات وأوضاع ذكية" CLEAN SINGLE-STATE COLLAPSE/EXPAND TOGGLE
+  // --------------------------------------------------------------------------
   function ensureSidebarToolsToggleWorks() {
     const tHead = document.getElementById('v11ToolsAccHead');
     const tBody = document.getElementById('v11SidebarTools');
-    if (!tHead || !tBody || tHead.dataset.v115Bound) return;
-    tHead.dataset.v115Bound = '1';
-    tHead.addEventListener('click', (e) => {
+    if (!tHead || !tBody) return;
+    if (tHead.dataset.v121Bound) return;
+    tHead.dataset.v121Bound = '1';
+
+    // Replace existing click listener cleanly so there is only ONE toggle handler
+    const freshHead = tHead.cloneNode(true);
+    tHead.parentNode.replaceChild(freshHead, tHead);
+
+    const applyState = (open) => {
+      tBody.classList.toggle('v11-tools-collapsed', !open);
+      tBody.style.display = open ? '' : 'none';
+      freshHead.classList.toggle('is-open', open);
+      freshHead.setAttribute('aria-expanded', String(open));
+    };
+
+    applyState(false);
+    freshHead.onclick = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const willOpen = tBody.classList.contains('v11-tools-collapsed');
-      tBody.classList.toggle('v11-tools-collapsed', !willOpen);
-      tHead.classList.toggle('is-open', willOpen);
-      tHead.setAttribute('aria-expanded', String(willOpen));
-    }, true);
+      const isCurrentlyClosed = tBody.classList.contains('v11-tools-collapsed') || tBody.style.display === 'none';
+      applyState(isCurrentlyClosed);
+    };
   }
 
   window.v113SetCutoutTop = function(px) {
@@ -17735,37 +18343,93 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     document.documentElement.style.setProperty('--android-cutout-top', val + 'px');
   };
 
-  function wireV12All() {
+  function wireV121All() {
     const tCard = document.getElementById('v112ShareTabCard');
     const tText = document.getElementById('v112ShareTabText');
-    if (tCard) tCard.onclick = () => { v12ShareSt.mode = 'card'; refreshV12SharePreview(); };
-    if (tText) tText.onclick = () => { v12ShareSt.mode = 'text'; refreshV12SharePreview(); };
+    if (tCard) tCard.onclick = () => { v121ShareSt.mode = 'card'; refreshV121SharePreview(); };
+    if (tText) tText.onclick = () => { v121ShareSt.mode = 'text'; refreshV121SharePreview(); };
     ['v112RatioSquare', 'v112RatioStory'].forEach(id => {
       const b = document.getElementById(id);
       if (b) b.onclick = () => {
-        v12ShareSt.ratio = b.getAttribute('data-ratio') || '1:1';
-        document.getElementById('v112RatioSquare')?.classList.toggle('active', v12ShareSt.ratio === '1:1');
-        document.getElementById('v112RatioStory')?.classList.toggle('active', v12ShareSt.ratio === '9:16');
-        refreshV12SharePreview();
+        v121ShareSt.ratio = b.getAttribute('data-ratio') || '1:1';
+        document.getElementById('v112RatioSquare')?.classList.toggle('active', v121ShareSt.ratio === '1:1');
+        document.getElementById('v112RatioStory')?.classList.toggle('active', v121ShareSt.ratio === '9:16');
+        refreshV121SharePreview();
       };
     });
     document.querySelectorAll('#v112ShareSwatches .v112-swatch').forEach(sw => {
       sw.onclick = () => {
-        v12ShareSt.pal = sw.getAttribute('data-pal') || 'theme';
+        v121ShareSt.pal = sw.getAttribute('data-pal') || 'theme';
+        v121ShareSt.useAppBg = (v121ShareSt.pal === 'theme') && Boolean(getActiveAppBgUrlForShare());
         document.querySelectorAll('#v112ShareSwatches .v112-swatch').forEach(x => x.classList.toggle('active', x === sw));
-        refreshV12SharePreview();
+        refreshV121SharePreview();
       };
     });
     const wmChk = document.getElementById('v112ShareShowSign');
-    if (wmChk) wmChk.onchange = () => { v12ShareSt.showWatermark = wmChk.checked; refreshV12SharePreview(); };
+    if (wmChk) wmChk.onchange = () => { v121ShareSt.showWatermark = wmChk.checked; refreshV121SharePreview(); };
     const fDec = document.getElementById('v112ShareFontDec');
     const fInc = document.getElementById('v112ShareFontInc');
-    if (fDec) fDec.onclick = () => { v12ShareSt.fontDelta = Math.max(-4, v12ShareSt.fontDelta - 1); refreshV12SharePreview(); };
-    if (fInc) fInc.onclick = () => { v12ShareSt.fontDelta = Math.min(4, v12ShareSt.fontDelta + 1); refreshV12SharePreview(); };
+    const syncV133ShareFontControls = () => {
+      const sl = document.getElementById('v133ShareFontSlider');
+      const af = document.getElementById('v133ShareAutoFitBtn');
+      const val = document.getElementById('v133ShareFontVal');
+      if (sl) sl.value = String(v121ShareSt.fontDelta);
+      if (af) af.classList.toggle('btn-primary', !!v121ShareSt.autoFit);
+      if (val) val.textContent = v121ShareSt.autoFit ? 'تلقائي (ملء)' : (v121ShareSt.fontDelta >= 0 ? `+${v121ShareSt.fontDelta}` : String(v121ShareSt.fontDelta));
+    };
+    window.v137EnsureShareAppBgToggle = () => {
+      const ctrls = document.getElementById('v112ShareControls');
+      if (!ctrls) return;
+      const hasBg = Boolean(getActiveAppBgUrlForShare());
+      let wrap = document.getElementById('v137ShareAppBgWrap');
+      if (!wrap) {
+        wrap = document.createElement('label');
+        wrap.id = 'v137ShareAppBgWrap';
+        wrap.className = 'v137-share-appbg-toggle';
+        wrap.innerHTML = `<input type="checkbox" id="v137ShareAppBgChk" /><span>🖼️ استخدام خلفية التطبيق الحالية في البطاقة</span>`;
+        const fontRow = document.getElementById('v133ShareFontRow');
+        if (fontRow && fontRow.parentElement === ctrls) ctrls.insertBefore(wrap, fontRow);
+        else ctrls.appendChild(wrap);
+        document.getElementById('v137ShareAppBgChk').onchange = (ev) => {
+          v121ShareSt.useAppBg = !!ev.target.checked;
+          refreshV121SharePreview();
+        };
+      }
+      wrap.style.display = hasBg ? 'flex' : 'none';
+      const chk = document.getElementById('v137ShareAppBgChk');
+      if (chk) chk.checked = !!v121ShareSt.useAppBg;
+    };
+    window.v133BindShareFontSlider = () => {
+      const ctrls = document.getElementById('v112ShareControls');
+      if (!ctrls || document.getElementById('v133ShareFontRow')) { syncV133ShareFontControls(); return; }
+      const row = document.createElement('div');
+      row.id = 'v133ShareFontRow';
+      row.className = 'v133-share-font-row';
+      row.innerHTML = `
+        <span style="font-size:11.5px;font-weight:800;white-space:nowrap;">حجم الخط: <strong id="v133ShareFontVal" style="color:var(--v13-accent);">0</strong></span>
+        <input type="range" id="v133ShareFontSlider" min="-6" max="14" step="1" value="0" style="flex:1;accent-color:var(--v13-accent);cursor:pointer;" />
+        <button type="button" class="btn btn-sm" id="v133ShareAutoFitBtn" title="تكبير النص تلقائياً ليملأ البطاقة بتوازن">✨ ملء البطاقة</button>
+      `;
+      ctrls.appendChild(row);
+      document.getElementById('v133ShareFontSlider').oninput = (ev) => {
+        v121ShareSt.autoFit = false;
+        v121ShareSt.fontDelta = parseInt(ev.target.value, 10) || 0;
+        syncV133ShareFontControls();
+        refreshV121SharePreview();
+      };
+      document.getElementById('v133ShareAutoFitBtn').onclick = () => {
+        v121ShareSt.autoFit = !v121ShareSt.autoFit;
+        syncV133ShareFontControls();
+        refreshV121SharePreview();
+      };
+      syncV133ShareFontControls();
+    };
+    if (fDec) fDec.onclick = () => { v121ShareSt.autoFit = false; v121ShareSt.fontDelta = Math.max(-6, v121ShareSt.fontDelta - 1); syncV133ShareFontControls(); refreshV121SharePreview(); };
+    if (fInc) fInc.onclick = () => { v121ShareSt.autoFit = false; v121ShareSt.fontDelta = Math.min(14, v121ShareSt.fontDelta + 1); syncV133ShareFontControls(); refreshV121SharePreview(); };
     const prim = document.getElementById('v112SharePrimaryBtn');
-    if (prim) prim.onclick = () => doV12Share(false);
+    if (prim) prim.onclick = () => doV121Share(false);
     const sv = document.getElementById('shareSavePngOptBtn');
-    if (sv) sv.onclick = () => doV12Share(true);
+    if (sv) sv.onclick = () => doV121Share(true);
 
     ensureIdeaSwitcherButton();
     ensureSidebarToolsToggleWorks();
@@ -17788,8 +18452,8 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
       const prevM = window.v7RenderMushafView;
       window.v7RenderMushafView = function(skip) {
         prevM(skip);
-        setTimeout(enhanceMushafV12, 80);
-        setTimeout(enhanceMushafV12, 500);
+        setTimeout(enhanceMushafV121, 80);
+        setTimeout(enhanceMushafV121, 500);
       };
     }
 
@@ -17799,16 +18463,4014 @@ window.V9_ONLINE_HADITH_BOOKS = [{"id": "bukhari", "name": "صحيح البخا�
     }
     const mPanel = document.getElementById('mushafPanel');
     if (mPanel && typeof MutationObserver !== 'undefined') {
-      new MutationObserver(() => setTimeout(enhanceMushafV12, 60)).observe(mPanel, { childList: true, subtree: true });
+      new MutationObserver(() => setTimeout(enhanceMushafV121, 60)).observe(mPanel, { childList: true, subtree: true });
     }
 
     enhanceHomeQuickPills();
     setupDesktopSpeedDialToggle();
     setTimeout(enhanceStationCoversNow, 250);
     setTimeout(enrichPodcastPosters, 400);
-    setTimeout(enhanceMushafV12, 300);
+    setTimeout(enhanceMushafV121, 300);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireV12All);
-  else wireV12All();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireV121All);
+  else wireV121All();
+})();
+
+
+/* ===== MODULE: v13.0-serene-futuristic-identity-engine.js ===== */
+(function initV13IdentityEngine() {
+  document.body.classList.add('v13-active');
+
+  const SVG_ICONS = {
+    headphones: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
+    home: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>',
+    listen: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>',
+    quran: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="8" x2="16" y2="8"/><line x1="9" y1="12" x2="14" y2="12"/></svg>',
+    worship: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2.5 2 4 4.5 4 7v9H8v-9c0-2.5 1.5-5 4-7z"/><path d="M4 19h16"/><path d="M6 19v-5a2 2 0 0 1 2-2"/><path d="M18 19v-5a2 2 0 0 0-2-2"/></svg>',
+    library: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 0 1 2-2h2v16H4z"/><path d="M10 19V5a2 2 0 0 1 2-2h2v16h-4z"/><path d="M16 19V7a2 2 0 0 1 2-2h2v14h-4z"/></svg>',
+    sun: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+    moon: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+    sliders: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+    bell: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    search: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+    pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>',
+    menu: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>',
+    play: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+    mic: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>',
+    compass: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+    note: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+    cal: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    spark: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>'
+  };
+
+  function isLightThemeActive() {
+    const t = document.documentElement.getAttribute('data-theme') || 'dark';
+    return ['light', 'parchment', 'azhar-marble', 'mughal-jade', 'muscat-pearl'].includes(t);
+  }
+
+  const _v134PickGreeting = () => {
+    const now = new Date();
+    const h = now.getHours();
+    const morningList = ['صباح الخير والبركة', 'صباح النور والسرور', 'صباح الطمأنينة والرضا', 'أصبحنا وأصبح الملك لله'];
+    const middayList  = ['طاب يومك بكل خير', 'أسعد الله أوقاتك', 'يومك عامر بالذكر'];
+    const eveningList = ['مساء الخيرات والمسرات', 'مساء الخير والأنس', 'مساء السكينة والهدوء', 'طاب مساؤك بالخير'];
+    const pool = (h >= 4 && h < 12) ? morningList : ((h >= 12 && h < 17) ? middayList : eveningList);
+    if (typeof window._v134GreetSeed !== 'number') {
+      window._v134GreetSeed = Math.floor(Math.random() * 100) + now.getDate() + h;
+    }
+    const base = pool[window._v134GreetSeed % pool.length];
+    const nm = (localStorage.getItem('younis_v13_user_name') || '').trim();
+    return nm ? `${base}، أهلاً بك يا ${nm}` : base;
+  };
+  function getGreetingArabic() {
+    return _v134PickGreeting();
+  }
+
+  function getDualDatesCompact() {
+    const now = new Date();
+    let greg = '', hijri = '';
+    try { greg = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }).format(now); } catch {}
+    try { hijri = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(now); } catch {}
+    return hijri ? `${greg} • ${hijri}` : greg;
+  }
+
+  function toggleV13ThemeQuick() {
+    const next = isLightThemeActive() ? 'dark' : 'light';
+    if (typeof window.setTheme === 'function') window.setTheme(next);
+    else if (typeof setTheme === 'function') setTheme(next);
+    syncRailThemeIcon();
+  }
+
+  function syncRailThemeIcon() {
+    const ico = document.getElementById('v13RailThemeIco');
+    if (ico) ico.innerHTML = isLightThemeActive() ? SVG_ICONS.moon : SVG_ICONS.sun;
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. INJECT DESKTOP RIGHT ICON RAIL
+  // --------------------------------------------------------------------------
+  function ensureDesktopRail() {
+    if (document.getElementById('v13DesktopRail')) return;
+    const rail = document.createElement('nav');
+    rail.id = 'v13DesktopRail';
+    rail.className = 'v13-rail';
+    rail.setAttribute('aria-label', 'شريط التنقل الرئيسي');
+    rail.innerHTML = `
+      <div class="v13-rail-top">
+        <button type="button" class="v13-rail-logo" id="v13RailLogo" title="يونس راديو — الرئيسية">
+          ${SVG_ICONS.headphones}
+        </button>
+        <div class="v13-rail-nav">
+          <button type="button" class="v13-rail-btn active" data-v13-tab="HOME">${SVG_ICONS.home}<span>الرئيسية</span></button>
+          <button type="button" class="v13-rail-btn" data-v13-tab="ALL">${SVG_ICONS.listen}<span>الاستماع</span></button>
+          <button type="button" class="v13-rail-btn" data-v13-tab="MUSHAF">${SVG_ICONS.quran}<span>القرآن</span></button>
+          <button type="button" class="v13-rail-btn" data-v13-tab="WORSHIP">${SVG_ICONS.worship}<span>العبادة</span></button>
+          <button type="button" class="v13-rail-btn" data-v13-tab="LIBRARY">${SVG_ICONS.library}<span>مكتبتي</span></button>
+        </div>
+      </div>
+      <div class="v13-rail-bottom">
+        <button type="button" class="v13-rail-btn" id="v13RailThemeBtn" title="تبديل المظهر الفاتح/الداكن (اضغط باليمين لاستوديو الثيمات)">
+          <span id="v13RailThemeIco">${isLightThemeActive() ? SVG_ICONS.moon : SVG_ICONS.sun}</span>
+          <span>المظهر</span>
+        </button>
+        <button type="button" class="v13-rail-btn" id="v13RailDrawerBtn" title="كل الأقسام والأدوات والإعدادات">
+          ${SVG_ICONS.sliders}
+          <span>الإعدادات</span>
+        </button>
+      </div>
+    `;
+    document.body.appendChild(rail);
+
+    document.getElementById('v13RailLogo').onclick = () => {
+      if (typeof switchCategory === 'function') switchCategory('HOME');
+    };
+    rail.querySelectorAll('[data-v13-tab]').forEach(btn => {
+      btn.onclick = () => {
+        const cat = btn.getAttribute('data-v13-tab');
+        if (cat === 'MUSHAF' && typeof window.v8OpenLastMushaf === 'function') window.v8OpenLastMushaf();
+        else if (typeof switchCategory === 'function') switchCategory(cat);
+      };
+    });
+    const tBtn = document.getElementById('v13RailThemeBtn');
+    tBtn.onclick = toggleV13ThemeQuick;
+    tBtn.oncontextmenu = (e) => { e.preventDefault(); document.getElementById('openThemeStudioBtn')?.click(); };
+    document.getElementById('v13RailDrawerBtn').onclick = () => {
+      const sb = document.getElementById('sidebar');
+      const isOpen = sb && sb.classList.contains('open');
+      if (typeof setMenuOpen === 'function') setMenuOpen(!isOpen);
+    };
+  }
+
+  function syncDesktopRailActive(catId) {
+    document.querySelectorAll('#v13DesktopRail .v13-rail-btn[data-v13-tab]').forEach(btn => {
+      const t = btn.getAttribute('data-v13-tab');
+      const isRadioSub = !['HOME', 'MY_DAY', 'MUSHAF', 'WORSHIP', 'LIBRARY'].includes(catId);
+      const match = (t === catId) || (t === 'ALL' && isRadioSub) || (t === 'WORSHIP' && catId === 'MY_DAY');
+      btn.classList.toggle('active', match);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. INJECT SLEEK v13 TOP HEADER BAR
+  // --------------------------------------------------------------------------
+  function ensureV13Header() {
+    const mainEl = document.querySelector('main.main');
+    if (!mainEl || document.getElementById('v13Header')) return;
+    const hdr = document.createElement('header');
+    hdr.id = 'v13Header';
+    hdr.className = 'v13-header';
+    hdr.innerHTML = `
+      <div class="v13-header-greet">
+        <div class="v13-header-date" id="v13HeaderDate">${escapeHtml(getDualDatesCompact())}</div>
+        <div class="v13-header-title" id="v13HeaderGreet">${escapeHtml(getGreetingArabic())}</div>
+      </div>
+      <div class="v13-header-search" role="search">
+        <span style="color:var(--v13-muted);display:flex;">${SVG_ICONS.search}</span>
+        <input type="text" id="v13QuickSearchIn" placeholder="ابحث عن محطة، قارئ، أو سورة" autocomplete="off" />
+        <span class="v13-kbd-badge">Ctrl K</span>
+      </div>
+      <div class="v13-header-actions">
+        <button type="button" class="v13-circle-btn v13-mobile-only-btn" id="v13MobSearchBtn" title="بحث سريع">${SVG_ICONS.search}</button>
+        <button type="button" class="v13-prayer-pill" id="v13PrayerPillBtn" title="مواقيت الصلاة والمدينة">
+          <span class="v13-prayer-pill-ico">${SVG_ICONS.pin}</span>
+          <span class="v13-prayer-pill-txt">
+            <span class="v13-prayer-pill-name" id="v13TopPrayerName">الصلاة القادمة</span>
+            <span class="v13-prayer-pill-cd" id="v13TopPrayerCd">--:--:--</span>
+          </span>
+        </button>
+        <button type="button" class="v13-circle-btn" id="v13BellBtn" title="الجزيرة العائمة والأذكار">${SVG_ICONS.bell}</button>
+        <button type="button" class="v13-circle-btn" id="v13MenuBtn" title="القائمة والأقسام والأدوات">${SVG_ICONS.menu}</button>
+      </div>
+    `;
+    mainEl.insertBefore(hdr, mainEl.firstChild);
+
+    const sIn = document.getElementById('v13QuickSearchIn');
+    if (sIn) {
+      sIn.addEventListener('input', () => {
+        const coreSearch = document.getElementById('searchInput');
+        if (coreSearch) {
+          coreSearch.value = sIn.value;
+          coreSearch.dispatchEvent(new Event('input', { bubbles: true }));
+          if (sIn.value.trim() && state.activeCategory === 'HOME' && typeof switchCategory === 'function') {
+            switchCategory('ALL', { preserveScroll: true });
+          }
+        }
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (sIn && sIn.offsetParent !== null) sIn.focus();
+        else document.getElementById('v8ToggleSearchBtn')?.click();
+      }
+    });
+    document.getElementById('v13MobSearchBtn').onclick = () => document.getElementById('v8ToggleSearchBtn')?.click();
+    document.getElementById('v13PrayerPillBtn').onclick = () => document.getElementById('v8CityPillBtn')?.click();
+    document.getElementById('v13BellBtn').onclick = () => document.getElementById('openIslandModalBtn')?.click();
+    document.getElementById('v13MenuBtn').onclick = () => {
+      const sb = document.getElementById('sidebar');
+      const isOpen = sb && sb.classList.contains('open');
+      if (typeof setMenuOpen === 'function') setMenuOpen(!isOpen);
+    };
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. v13 REDESIGNED HOME SCREEN (MATCHING DESKTOP & MOBILE SCREENSHOTS)
+  // --------------------------------------------------------------------------
+  function pickQuickSixStations() {
+    const all = (typeof getAllLocalStations === 'function') ? getAllLocalStations() : [];
+    const findRx = (rx) => all.find(s => rx.test((s.name || '') + ' ' + (s.group || '')));
+    return [
+      {
+        title: 'القرآن الكريم',
+        sub: 'بث مباشر • مكة والقاهرة',
+        color: 'c-emerald',
+        ico: SVG_ICONS.quran,
+        action: () => {
+          const st = findRx(/القرآن الكريم من السعودية|السعودية.*القرآن|القرآن الكريم من القاهرة/i) || all[0];
+          if (st && typeof playStation === 'function') playStation(st);
+        }
+      },
+      {
+        title: 'السنة النبوية والأذكار',
+        sub: 'حديث وذكر على مدار الساعة',
+        color: 'c-gold',
+        ico: SVG_ICONS.listen,
+        action: () => {
+          const st = findRx(/الأذكار|الرقية|الحديث|السنة/i) || all[1];
+          if (st && typeof playStation === 'function') playStation(st);
+          else if (typeof switchCategory === 'function') switchCategory('WORSHIP');
+        }
+      },
+      {
+        title: 'سورة الكهف',
+        sub: 'ماهر المعيقلي • تلاوة مرتّلة',
+        color: 'c-blue',
+        ico: SVG_ICONS.quran,
+        action: () => {
+          const rec = all.find(s => /المعيقلي|muaiqly/i.test(s.name || '')) || all.find(s => s.surahs);
+          if (rec && typeof playSurah === 'function') playSurah(rec, 18);
+          else if (typeof playStation === 'function') playStation({ id: 'v13_kahf', name: 'سورة الكهف — ماهر المعيقلي', url: 'https://cdn.mp3quran.net/audio/maher-muaiqly/r1/018.mp3', group: 'تلاوة مرتّلة', isRecorded: true });
+        }
+      },
+      {
+        title: 'قصص الأنبياء',
+        sub: 'إذاعة قصص ورقائق',
+        color: 'c-coral',
+        ico: SVG_ICONS.worship,
+        action: () => { if (typeof switchCategory === 'function') switchCategory('STORIES'); }
+      },
+      {
+        title: 'البودكاست والتراث',
+        sub: 'برامج صوتية مختارة',
+        color: 'c-purple',
+        ico: SVG_ICONS.mic,
+        action: () => { if (typeof switchCategory === 'function') switchCategory('PODCASTS'); }
+      },
+      {
+        title: 'مشاري العفاسي',
+        sub: 'تلاوات مختارة',
+        color: 'c-mint',
+        ico: SVG_ICONS.quran,
+        action: () => {
+          const st = findRx(/العفاسي|مشاري/i) || all.find(s => s.surahs);
+          if (st && typeof playStation === 'function') playStation(st);
+        }
+      }
+    ];
+  }
+
+  function renderV13Home() {
+    const panel = document.getElementById('homePanel');
+    if (!panel) return;
+    ensureDesktopRail();
+    ensureV13Header();
+
+    const city = (typeof window.v8GetActiveCityName === 'function') ? window.v8GetActiveCityName() : 'أبها';
+    const np = state.nextPrayerInfo || null;
+    const nextName = np ? np.arName : 'المغرب';
+    const nextCd = np ? np.countdown : '--:--:--';
+    const keys = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+    const timings = state.prayerTimings || null;
+
+    const curSt = state.currentStation;
+    const heroTitle = curSt ? curSt.name : 'سورة الكهف';
+    const heroSub = curSt ? (curSt.group || 'بث مباشر • يونس راديو') : 'ماهر المعيقلي • تلاوة مرتّلة';
+    const heroTopSub = state.isPlaying ? 'يُبث الآن مباشرة' : 'جاهز لمتابعة الاستماع';
+
+    const gem = (typeof window.v8GetDailyGem === 'function')
+      ? window.v8GetDailyGem()
+      : { text: 'وَقُل رَّبِّ زِدْنِي عِلْمًا', src: 'سورة طه • الآية 114', tag: 'ورد اليوم' };
+
+    const quick6 = pickQuickSixStations();
+
+    // Build Recent List (real state.recentIds or smart defaults)
+    const allLocal = (typeof getAllLocalStations === 'function') ? getAllLocalStations() : [];
+    const recentIds = Array.isArray(state.recentIds) ? state.recentIds.slice(0, 3) : [];
+    const recentItems = recentIds.map(id => allLocal.find(s => s.id === id)).filter(Boolean);
+    const recentColors = ['c-emerald', 'c-gold', 'c-purple'];
+    const recentDisplay = recentItems.length ? recentItems.map((st, idx) => ({
+      title: st.name,
+      sub: st.group || 'بث مباشر',
+      time: idx === 0 ? 'مؤخراً' : 'قريباً',
+      color: recentColors[idx % recentColors.length],
+      ico: idx === 1 ? SVG_ICONS.listen : SVG_ICONS.quran,
+      play: () => { if (typeof playStation === 'function') playStation(st); }
+    })) : [
+      { title: 'سورة الرحمن', sub: 'ياسر الدوسري', time: 'مقترح', color: 'c-emerald', ico: SVG_ICONS.quran, play: () => quick6[0].action() },
+      { title: 'إذاعة القرآن الكريم', sub: 'بث مباشر', time: 'مقترح', color: 'c-gold', ico: SVG_ICONS.listen, play: () => quick6[1].action() },
+      { title: 'بودكاست وتراث الإذاعة', sub: 'حلقات مختارة', time: 'مقترح', color: 'c-purple', ico: SVG_ICONS.mic, play: () => quick6[4].action() }
+    ];
+
+    const ringR = 64;
+    const ringC = Math.round(2 * Math.PI * ringR);
+    const ringPct = np && np.remSec ? Math.max(0.08, Math.min(0.95, 1 - (np.remSec / 18000))) : 0.34;
+    const ringOffset = Math.round(ringC * (1 - ringPct));
+
+    panel.innerHTML = `
+      <div class="v13-home-grid v133-bento-grid">
+        <!-- ROW 1 RIGHT: Live Hero Continue Listening Card -->
+        <div class="v13-hero-card v133-bento-r1-main">
+          <div class="v13-hero-pattern"></div>
+          <div class="v13-hero-inner">
+            <div class="v13-hero-emblem">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="9" y1="8" x2="16" y2="8"/><line x1="9" y1="12" x2="14" y2="12"/></svg>
+            </div>
+            <div class="v13-hero-body">
+              <div class="v13-hero-pill"><span class="v13-hero-dot"></span><span>متابعة الاستماع</span></div>
+              <div class="v13-hero-sub-top">${escapeHtml(heroTopSub)}</div>
+              <div class="v13-hero-title">${escapeHtml(heroTitle)}</div>
+              <div class="v13-hero-meta">${escapeHtml(heroSub)}</div>
+              <div class="v13-hero-prog-row">
+                <span>بث هادئ</span>
+                <div class="v13-hero-bar"><div class="v13-hero-bar-fill"></div></div>
+                <span>HD</span>
+              </div>
+              <div class="v13-hero-actions">
+                <button type="button" class="v13-btn-primary" id="v13HeroPlayBtn">${SVG_ICONS.play}<span>متابعة</span></button>
+                <button type="button" class="v13-btn-glass" id="v13HeroMushafBtn">${SVG_ICONS.quran}<span>المصحف</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ROW 1 LEFT: Prayer Countdown Circular Ring Card -->
+        <div class="v13-side-card v133-bento-r1-side">
+          <div class="v13-prayer-top">
+            <button type="button" class="v13-city-btn" id="v13SideCityBtn">
+              <span style="color:var(--v13-gold);display:flex;">${SVG_ICONS.pin}</span>
+              <span id="v13SideCityLabel">${escapeHtml(city)}</span>
+            </button>
+            <button type="button" class="v13-circle-btn" style="width:32px;height:32px;" id="v13SidePrayerCfgBtn" title="إعدادات الأذان والمواقيت">${SVG_ICONS.sliders}</button>
+          </div>
+
+          <div class="v13-ring-wrap">
+            <svg class="v13-ring-svg" viewBox="0 0 152 152">
+              <circle class="v13-ring-track" cx="76" cy="76" r="${ringR}"></circle>
+              <circle class="v13-ring-arc" id="v13RingArc" cx="76" cy="76" r="${ringR}" stroke-dasharray="${ringC}" stroke-dashoffset="${ringOffset}"></circle>
+            </svg>
+            <div class="v13-ring-center">
+              <span class="v13-ring-lbl">الصلاة القادمة</span>
+              <span class="v13-ring-name" id="v8HomeNextName">${escapeHtml(nextName)}</span>
+              <span class="v13-ring-cd" id="v8HomeCountdown">${escapeHtml(nextCd)}</span>
+            </div>
+          </div>
+
+          <div class="v13-five-grid" id="v8HomeFiveRow">
+            ${keys.map(k => {
+              const isUp = np && np.key === k;
+              const tStr = (timings && typeof format12Hour === 'function') ? format12Hour(timings[k]) : '--:--';
+              return `
+                <div class="v13-five-item ${isUp ? 'upcoming' : ''}">
+                  <span class="fn">${typeof PRAYER_AR !== 'undefined' ? PRAYER_AR[k] : k}</span>
+                  <span class="ft">${escapeHtml(tStr)}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- ROW 2 RIGHT: Quick Stations 3x2 Inside Unified Glass Box -->
+        <div class="v133-sec-box v133-bento-r2-main">
+          <div class="v13-sec-head">
+            <div>
+              <div class="v13-sec-title">محطاتك السريعة</div>
+              <div class="v13-sec-sub">أقرب ما تحب، بضغطة واحدة</div>
+            </div>
+            <button type="button" class="v13-sec-link" id="v13AllStationsLink">كل المحطات ‹</button>
+          </div>
+          <div class="v13-quick-grid">
+            ${quick6.map((item, idx) => `
+              <button type="button" class="v13-qcard" data-v13-qidx="${idx}">
+                <div class="v13-qicon ${item.color}">${item.ico}</div>
+                <div class="v13-qmeta">
+                  <div class="v13-qtitle">${escapeHtml(item.title)}</div>
+                  <div class="v13-qsub">${escapeHtml(item.sub)}</div>
+                </div>
+                <span class="v13-qplay">${SVG_ICONS.play}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- ROW 2 LEFT: Daily Wird Card -->
+        <div class="v13-wird-card v133-bento-r2-side">
+          <div class="v13-wird-badge">✨ <span>ورد اليوم</span></div>
+          <div class="v13-wird-text">«${escapeHtml(gem.text || 'وَقُل رَّبِّ زِدْنِي عِلْمًا')}»</div>
+          <div class="v13-wird-ref">${escapeHtml(gem.src || 'يونس راديو')}</div>
+          <div class="v13-wird-actions">
+            <button type="button" class="v13-btn-primary" style="padding:8px 18px;font-size:12.5px;" id="v13WirdReadBtn">اقرأ الآن</button>
+            <button type="button" class="v13-btn-soft" id="v13WirdCopyBtn">نسخ / مشاركة</button>
+          </div>
+        </div>
+
+        <!-- ROW 3 RIGHT: Recently Played Inside Unified Glass Box -->
+        <div class="v133-sec-box v133-bento-r3-main">
+          <div class="v13-sec-head">
+            <div class="v13-sec-title">آخر ما استمعت إليه</div>
+            <button type="button" class="v13-sec-link" id="v13RecentAllLink">السجل ‹</button>
+          </div>
+          <div class="v13-recent-list v133-recent-grid">
+            ${recentDisplay.slice(0, 2).map((it, idx) => `
+              <div class="v13-recent-row" data-v13-ridx="${idx}" role="button" tabindex="0">
+                <div class="v13-qicon ${it.color}" style="width:38px;height:38px;border-radius:11px;">${it.ico}</div>
+                <div class="v13-qmeta">
+                  <div class="v13-qtitle">${escapeHtml(it.title)}</div>
+                  <div class="v13-qsub">${escapeHtml(it.sub)}</div>
+                </div>
+                <span class="v13-recent-time">${escapeHtml(it.time)}</span>
+                <span class="v13-qplay" style="width:28px;height:28px;">${SVG_ICONS.play}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- ROW 3 LEFT: Quick Tools 2x2 Inside Unified Glass Box -->
+        <div class="v133-sec-box v133-bento-r3-side">
+          <div class="v13-sec-head" style="margin-bottom:8px;">
+            <div class="v13-sec-title" style="font-size:15.5px;">أدوات سريعة</div>
+          </div>
+          <div class="v13-tools-grid">
+            <button type="button" class="v13-tool-card" id="v13ToolAzkar">
+              <div class="v13-tool-ico">${SVG_ICONS.spark}</div>
+              <div><div class="v13-tool-name">الأذكار</div><div class="v13-tool-sub">صباح ومساء</div></div>
+            </button>
+            <button type="button" class="v13-tool-card" id="v13ToolQibla">
+              <div class="v13-tool-ico">${SVG_ICONS.compass}</div>
+              <div><div class="v13-tool-name">القبلة</div><div class="v13-tool-sub">اتجاه دقيق</div></div>
+            </button>
+            <button type="button" class="v13-tool-card" id="v13ToolNotes">
+              <div class="v13-tool-ico">${SVG_ICONS.note}</div>
+              <div><div class="v13-tool-name">المفكرة</div><div class="v13-tool-sub">خواطر ومهام</div></div>
+            </button>
+            <button type="button" class="v13-tool-card" id="v13ToolCal">
+              <div class="v13-tool-ico">${SVG_ICONS.cal}</div>
+              <div><div class="v13-tool-name">التقويم</div><div class="v13-tool-sub">هجري وميلادي</div></div>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Wire Home Actions
+    document.getElementById('v13HeroPlayBtn').onclick = () => {
+      if (state.currentStation && typeof togglePlayPause === 'function') togglePlayPause();
+      else quick6[2].action();
+    };
+    document.getElementById('v13HeroMushafBtn').onclick = () => {
+      if (typeof window.v8OpenLastMushaf === 'function') window.v8OpenLastMushaf();
+      else if (typeof switchCategory === 'function') switchCategory('MUSHAF');
+    };
+    document.getElementById('v13AllStationsLink').onclick = () => {
+      if (typeof switchCategory === 'function') switchCategory('ALL');
+    };
+    document.getElementById('v13RecentAllLink').onclick = () => {
+      if (typeof switchCategory === 'function') switchCategory('RECENT');
+    };
+    panel.querySelectorAll('[data-v13-qidx]').forEach(btn => {
+      btn.onclick = () => {
+        const it = quick6[parseInt(btn.getAttribute('data-v13-qidx'), 10)];
+        if (it && it.action) it.action();
+      };
+    });
+    panel.querySelectorAll('[data-v13-ridx]').forEach(el => {
+      el.onclick = () => {
+        const it = recentDisplay[parseInt(el.getAttribute('data-v13-ridx'), 10)];
+        if (it && it.play) it.play();
+      };
+    });
+    document.getElementById('v13SideCityBtn').onclick = () => document.getElementById('v8CityPillBtn')?.click();
+    document.getElementById('v13SidePrayerCfgBtn').onclick = () => document.getElementById('togglePrayerBarBtn')?.click();
+    document.getElementById('v13WirdReadBtn').onclick = () => {
+      if (typeof window.v8OpenLastMushaf === 'function') window.v8OpenLastMushaf();
+      else if (typeof switchCategory === 'function') switchCategory('MUSHAF');
+    };
+    document.getElementById('v13WirdCopyBtn').onclick = () => {
+      if (typeof window.v8OpenShareSheet === 'function') {
+        window.v8OpenShareSheet({
+          header: gem.header || 'ورد اليوم',
+          body: gem.text || '',
+          footer: gem.src || 'يونس راديو',
+          plainText: `«${gem.text || ''}»\n— ${gem.src || 'يونس راديو'}`
+        });
+      } else {
+        try { navigator.clipboard.writeText(gem.text || ''); if (typeof showToast === 'function') showToast('تم النسخ 📋'); } catch {}
+      }
+    };
+    document.getElementById('v13ToolAzkar').onclick = () => document.getElementById('openAzkarBtn')?.click();
+    document.getElementById('v13ToolQibla').onclick = () => document.getElementById('openQiblaBtn')?.click();
+    document.getElementById('v13ToolNotes').onclick = () => document.getElementById('openNotebookBtn')?.click();
+    document.getElementById('v13ToolCal').onclick = () => document.getElementById('openCalendarBtn')?.click();
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. ENHANCE LISTEN (GLOBAL DIRECTORY BANNER), QURAN (KHATMAH RING), LIBRARY (OVERVIEW CARDS)
+  // --------------------------------------------------------------------------
+  function injectListenDirectoryBanner() {
+    const sc = document.getElementById('stationsContainer');
+    if (!sc) return;
+    const old = document.getElementById('v13GlobalDirBanner');
+    if (old) old.remove();
+    if (state.activeCategory !== 'ALL') return;
+    const card = document.createElement('div');
+    card.id = 'v13GlobalDirBanner';
+    card.className = 'v13-banner-card';
+    card.innerHTML = `
+      <div class="v13-banner-right">
+        <div class="v13-banner-ico">${SVG_ICONS.listen}</div>
+        <div>
+          <div style="font-size:16px;font-weight:900;color:var(--v13-text);">دليل الإذاعات العالمية</div>
+          <div style="font-size:12.5px;color:var(--v13-muted);margin-top:3px;">أكثر من 40 ألف محطة من كل الدول، مع فحص تلقائي للروابط الميتة</div>
+        </div>
+      </div>
+      <button type="button" class="v13-btn-primary" id="v13BrowseDirBtn">تصفح الدليل</button>
+    `;
+    sc.appendChild(card);
+    document.getElementById('v13BrowseDirBtn').onclick = () => {
+      if (typeof switchCategory === 'function') switchCategory('DIRECTORY');
+    };
+  }
+
+  function injectQuranKhatmahStrip() {
+    const panel = document.getElementById('mushafPanel');
+    if (!panel || document.getElementById('v13QuranHubStrip')) return;
+    const lastPage = parseInt(localStorage.getItem('younis_v7_last_mushaf_page') || '1', 10) || 1;
+    const pct = Math.max(1, Math.min(100, Math.round((lastPage / 604) * 100)));
+    const r = 46, c = Math.round(2 * Math.PI * r), off = Math.round(c * (1 - pct / 100));
+    const wrap = document.createElement('div');
+    wrap.id = 'v13QuranHubStrip';
+    wrap.className = 'v13-quran-hub-grid';
+    wrap.innerHTML = `
+      <div class="v13-side-card" style="display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <div style="font-size:15.5px;font-weight:900;">سور مقترحة اليوم</div>
+          <span style="font-size:12px;color:var(--v13-muted);">فتح مباشر في المصحف</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+          <div class="v13-surah-list-row" data-v13-spage="293"><div style="display:flex;align-items:center;gap:9px;"><span class="v13-surah-num">18</span><div><div style="font-weight:800;font-size:13px;">الكهف</div><div style="font-size:11px;color:var(--v13-muted);">مكية • 110 آية</div></div></div><span style="color:var(--v13-accent);">‹</span></div>
+          <div class="v13-surah-list-row" data-v13-spage="440"><div style="display:flex;align-items:center;gap:9px;"><span class="v13-surah-num">36</span><div><div style="font-weight:800;font-size:13px;">يس</div><div style="font-size:11px;color:var(--v13-muted);">مكية • 83 آية</div></div></div><span style="color:var(--v13-accent);">‹</span></div>
+          <div class="v13-surah-list-row" data-v13-spage="531"><div style="display:flex;align-items:center;gap:9px;"><span class="v13-surah-num">55</span><div><div style="font-weight:800;font-size:13px;">الرحمن</div><div style="font-size:11px;color:var(--v13-muted);">مدنية • 78 آية</div></div></div><span style="color:var(--v13-accent);">‹</span></div>
+          <div class="v13-surah-list-row" data-v13-spage="562"><div style="display:flex;align-items:center;gap:9px;"><span class="v13-surah-num">67</span><div><div style="font-weight:800;font-size:13px;">الملك</div><div style="font-size:11px;color:var(--v13-muted);">مكية • 30 آية</div></div></div><span style="color:var(--v13-accent);">‹</span></div>
+        </div>
+      </div>
+      <div class="v13-side-card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">
+        <div style="font-size:14px;font-weight:800;align-self:flex-start;">ختمتك الحالية</div>
+        <div style="position:relative;width:110px;height:110px;display:flex;align-items:center;justify-content:center;">
+          <svg class="v13-ring-svg" viewBox="0 0 110 110">
+            <circle class="v13-ring-track" cx="55" cy="55" r="${r}"></circle>
+            <circle class="v13-ring-arc" cx="55" cy="55" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${off}" style="stroke:var(--v13-gold);"></circle>
+          </svg>
+          <div style="text-align:center;">
+            <div style="font-size:21px;font-weight:900;">${pct}%</div>
+            <div style="font-size:10.5px;color:var(--v13-muted);">ص ${lastPage}/604</div>
+          </div>
+        </div>
+        <button type="button" class="v13-btn-primary" style="width:100%;padding:8px 14px;font-size:12.5px;" id="v13KhatmahGoBtn">أكمل الختمة</button>
+      </div>
+    `;
+    panel.insertBefore(wrap, panel.firstChild);
+    wrap.querySelectorAll('[data-v13-spage]').forEach(el => {
+      el.onclick = () => {
+        const pg = parseInt(el.getAttribute('data-v13-spage'), 10);
+        if (typeof window.v7GoToMushafPage === 'function') window.v7GoToMushafPage(pg);
+      };
+    });
+    document.getElementById('v13KhatmahGoBtn').onclick = () => {
+      document.getElementById('mushafPageCanvas')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  }
+
+  function injectLibraryOverviewCards() {
+    const panel = document.getElementById('libraryPanel');
+    if (!panel || document.getElementById('v13LibOverview')) return;
+    const favCount = (state.favorites || []).length;
+    const custCount = (state.customStations || []).length;
+    const plCount = (state.playlists || []).length;
+    const box = document.createElement('div');
+    box.id = 'v13LibOverview';
+    box.className = 'v13-lib-cards';
+    box.innerHTML = `
+      <div class="v13-lib-card" id="v13LibFavCard">
+        <div class="v13-tool-ico" style="width:40px;height:40px;">♥</div>
+        <div><div style="font-size:15px;font-weight:900;">المفضلة</div><div style="font-size:12px;color:var(--v13-muted);margin-top:2px;">المحطات والقنوات التي تحبها</div></div>
+        <div style="font-size:12px;font-weight:800;color:var(--v13-accent);">${favCount} محطة ‹</div>
+      </div>
+      <div class="v13-lib-card" id="v13LibPlCard">
+        <div class="v13-tool-ico" style="width:40px;height:40px;">☰</div>
+        <div><div style="font-size:15px;font-weight:900;">قوائم التشغيل</div><div style="font-size:12px;color:var(--v13-muted);margin-top:2px;">قوائمك المخصصة للاستماع</div></div>
+        <div style="font-size:12px;font-weight:800;color:var(--v13-accent);">${plCount} قوائم ‹</div>
+      </div>
+      <div class="v13-lib-card" id="v13LibCustomCard">
+        <div class="v13-tool-ico" style="width:40px;height:40px;">📌</div>
+        <div><div style="font-size:15px;font-weight:900;">محطاتي المضافة</div><div style="font-size:12px;color:var(--v13-muted);margin-top:2px;">روابطك وإذاعاتك الخاصة</div></div>
+        <div style="font-size:12px;font-weight:800;color:var(--v13-accent);">${custCount} محطة ‹</div>
+      </div>
+    `;
+    panel.insertBefore(box, panel.firstChild);
+    document.getElementById('v13LibFavCard').onclick = () => { if (typeof switchCategory === 'function') switchCategory('FAVS'); };
+    document.getElementById('v13LibPlCard').onclick = () => { if (typeof switchCategory === 'function') switchCategory('PLAYLISTS'); };
+    document.getElementById('v13LibCustomCard').onclick = () => { if (typeof switchCategory === 'function') switchCategory('CUSTOM'); };
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. HOOK INTO LIVE APP LIFECYCLE & PRAYER SYNC
+  // --------------------------------------------------------------------------
+  function bootV13Identity() {
+    ensureDesktopRail();
+    ensureV13Header();
+
+    // Override Home View renderer cleanly
+    window.v8RenderHomeView = renderV13Home;
+
+    // Hook prayer display updates for Topbar pill + Circular SVG Ring
+    const prevPrayerSync = window.v8SyncPrayerDisplays;
+    window.v8SyncPrayerDisplays = function(info) {
+      if (typeof prevPrayerSync === 'function') prevPrayerSync(info);
+      if (!info) return;
+      const tn = document.getElementById('v13TopPrayerName');
+      const tc = document.getElementById('v13TopPrayerCd');
+      if (tn) tn.textContent = `${info.arName} بعد`;
+      if (tc) tc.textContent = info.countdown;
+      const sc = document.getElementById('v13SideCityLabel');
+      if (sc && info.cityLabel) sc.textContent = info.cityLabel;
+      const arc = document.getElementById('v13RingArc');
+      if (arc && info.remSec) {
+        const ringC = Math.round(2 * Math.PI * 64);
+        const pct = Math.max(0.08, Math.min(0.95, 1 - (info.remSec / 18000)));
+        arc.setAttribute('stroke-dashoffset', String(Math.round(ringC * (1 - pct))));
+      }
+    };
+
+    // Hook theme changes so Rail icon stays in sync
+    if (typeof window.setTheme === 'function') {
+      const origSetTheme = window.setTheme;
+      window.setTheme = function(t) { origSetTheme(t); syncRailThemeIcon(); };
+    }
+
+    // Hook switchCategory to sync Desktop Rail active pill
+    if (typeof window.syncBottomNavActive === 'function') {
+      const prevSyncB = window.syncBottomNavActive;
+      window.syncBottomNavActive = function(catId) {
+        prevSyncB(catId);
+        syncDesktopRailActive(catId);
+      };
+      syncBottomNavActive = window.syncBottomNavActive;
+    }
+
+    // Hook renderStations, Mushaf & Library to inject v13 enhancements
+    if (typeof window.renderStations === 'function') {
+      const prevRS = window.renderStations;
+      window.renderStations = function() {
+        prevRS();
+        syncDesktopRailActive(state.activeCategory);
+        injectListenDirectoryBanner();
+      };
+      renderStations = window.renderStations;
+    }
+    if (typeof window.v7RenderMushafView === 'function') {
+      const prevM = window.v7RenderMushafView;
+      window.v7RenderMushafView = function(skip) {
+        prevM(skip);
+        setTimeout(injectQuranKhatmahStrip, 60);
+      };
+    }
+    if (typeof window.v7RenderLibraryView === 'function') {
+      const prevL = window.v7RenderLibraryView;
+      window.v7RenderLibraryView = function() {
+        prevL();
+        setTimeout(injectLibraryOverviewCards, 40);
+      };
+    }
+
+    // Initial render if currently on HOME
+    if (state && state.activeCategory === 'HOME') {
+      renderV13Home();
+    }
+    syncDesktopRailActive((state && state.activeCategory) || 'HOME');
+    syncRailThemeIcon();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootV13Identity);
+  else setTimeout(bootV13Identity, 30);
+})();
+
+
+/* ===== MODULE: v13.1-profile-weather-autohide-player-28themes-accordions.js ===== */
+(function initV131Upgrades() {
+  const PROFILE_NAME_KEY = 'younis_v13_user_name';
+  const SHOW_RAMADAN_KEY = 'younis_v13_show_ramadan';
+  const WEATHER_CACHE_KEY = 'younis_v131_weather_cache';
+
+  function getSavedUserName() {
+    return (localStorage.getItem(PROFILE_NAME_KEY) || '').trim();
+  }
+
+  function isRamadanChipEnabled() {
+    return localStorage.getItem(SHOW_RAMADAN_KEY) !== '0';
+  }
+
+  function getDynamicGreetingLine() {
+    const now = new Date();
+    const h = now.getHours();
+    const morningList = ['صباح الخير والبركة', 'صباح النور والسرور', 'صباح الطمأنينة والرضا', 'أصبحنا وأصبح الملك لله'];
+    const middayList  = ['طاب يومك بكل خير', 'أسعد الله أوقاتك', 'يومك عامر بالذكر'];
+    const eveningList = ['مساء الخيرات والمسرات', 'مساء الخير والأنس', 'مساء السكينة والهدوء', 'طاب مساؤك بالخير'];
+    const pool = (h >= 4 && h < 12) ? morningList : ((h >= 12 && h < 17) ? middayList : eveningList);
+    if (typeof window._v134GreetSeed !== 'number') {
+      window._v134GreetSeed = Math.floor(Math.random() * 100) + now.getDate() + h;
+    }
+    const base = pool[window._v134GreetSeed % pool.length];
+    const name = getSavedUserName();
+    return name ? `${base}، أهلاً بك يا ${name}` : base;
+  }
+
+  function computeDaysToRamadan() {
+    try {
+      const fmt = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { month: 'numeric', day: 'numeric' });
+      const now = new Date();
+      for (let d = 0; d <= 360; d++) {
+        const dt = new Date(now.getTime() + d * 86400000);
+        const parts = fmt.formatToParts(dt);
+        const m = parseInt(parts.find(p => p.type === 'month')?.value || '0', 10);
+        const day = parseInt(parts.find(p => p.type === 'day')?.value || '0', 10);
+        if (m === 9 && day === 1) return d;
+        if (d === 0 && m === 9) return 0; // Currently in Ramadan!
+      }
+    } catch {}
+    return null;
+  }
+
+  function refreshHeaderGreetingAndRamadan() {
+    const gEl = document.getElementById('v13HeaderGreet');
+    if (gEl) {
+      gEl.textContent = getDynamicGreetingLine();
+      gEl.classList.add('v131-clickable-greet');
+      gEl.title = 'اضغط لتخصيص اسمك في الترحيب وبطاقة الملف الشخصي';
+      gEl.onclick = openV13ProfileModal;
+    }
+    const dateEl = document.getElementById('v13HeaderDate');
+    if (dateEl) {
+      let ramBadge = document.getElementById('v131RamadanChip');
+      const days = computeDaysToRamadan();
+      if (isRamadanChipEnabled() && days !== null) {
+        if (!ramBadge) {
+          ramBadge = document.createElement('span');
+          ramBadge.id = 'v131RamadanChip';
+          ramBadge.className = 'v131-ramadan-chip';
+          dateEl.parentElement.insertBefore(ramBadge, dateEl.nextSibling);
+        }
+        ramBadge.textContent = days === 0 ? '🌙 رمضان مبارك' : `🌙 باقي على رمضان ${days} يوماً`;
+        ramBadge.style.display = 'inline-flex';
+      } else if (ramBadge) {
+        ramBadge.style.display = 'none';
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. LIVE WEATHER (OPEN-METEO) + REAL ARABIC CITY NAME FOR GPS
+  // --------------------------------------------------------------------------
+  function weatherCodeToArabic(code, isDay) {
+    const c = Number(code);
+    if (c === 0) return { desc: isDay ? 'سماء صافية' : 'سماء صافية ليلاً', ico: isDay ? '☀️' : '🌙' };
+    if ([1, 2].includes(c)) return { desc: isDay ? 'غائم جزئياً' : 'غائم جزئياً ليلاً', ico: isDay ? '⛅' : '☁️' };
+    if (c === 3) return { desc: 'غائم', ico: '☁️' };
+    if ([45, 48].includes(c)) return { desc: 'ضباب', ico: '🌫️' };
+    if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(c)) return { desc: 'أمطار', ico: '🌧️' };
+    if ([71, 73, 75, 77].includes(c)) return { desc: 'ثلوج', ico: '❄️' };
+    if ([95, 96, 99].includes(c)) return { desc: 'عاصفة رعدية', ico: '⛈️' };
+    return { desc: isDay ? 'طقس معتدل' : 'ليل هادئ', ico: isDay ? '🌤️' : '🌙' };
+  }
+
+  function getActiveCoordsForWeather() {
+    if (state && state.prayerCfg) {
+      if (state.prayerCfg.cityVal === 'CUSTOM_GEO' && state.prayerCfg.customGeo) {
+        return { lat: state.prayerCfg.customGeo.lat, lng: state.prayerCfg.customGeo.lng };
+      }
+      if (state.prayerCfg.cityVal === 'GPS' && state.prayerCfg.gpsCoords) {
+        return { lat: state.prayerCfg.gpsCoords.lat, lng: state.prayerCfg.gpsCoords.lng };
+      }
+      if (typeof CITY_COORDS !== 'undefined' && CITY_COORDS[state.prayerCfg.cityVal]) {
+        return { lat: CITY_COORDS[state.prayerCfg.cityVal].lat, lng: CITY_COORDS[state.prayerCfg.cityVal].lng };
+      }
+    }
+    return { lat: 18.2164, lng: 42.5053 };
+  }
+
+  async function resolveGpsCityNameIfNeeded(lat, lng) {
+    if (!state || !state.prayerCfg || state.prayerCfg.cityVal !== 'GPS') return;
+    try {
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=ar`);
+      if (!r.ok) return;
+      const d = await r.json();
+      const city = d.city || d.locality || d.principalSubdivision || '';
+      const region = d.principalSubdivision && d.principalSubdivision !== city ? d.principalSubdivision : '';
+      const label = city ? (region ? `${city}، ${region}` : city) : '';
+      if (label) {
+        state.prayerCfg.gpsCityName = label;
+        if (typeof saveJSON === 'function' && typeof STORAGE_KEYS !== 'undefined') {
+          saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
+        }
+        const sideLbl = document.getElementById('v13SideCityLabel');
+        if (sideLbl) sideLbl.textContent = label;
+        const wCity = document.getElementById('v131WeatherCityTitle');
+        if (wCity) wCity.textContent = label;
+        const topCity = document.getElementById('v8TopCityName');
+        if (topCity) topCity.textContent = label;
+      }
+    } catch {}
+  }
+
+  function renderWeatherPillUI(w) {
+    if (!w) return;
+    const pill = document.getElementById('v131WeatherPill');
+    if (pill) {
+      pill.innerHTML = `<span>${w.ico}</span><span class="v131-weather-temp">${Math.round(w.temp)}°</span><span class="v131-weather-desc">${escapeHtml(w.desc)}</span>`;
+    }
+    const big = document.getElementById('v131WeatherTempBig');
+    const desc = document.getElementById('v131WeatherDescFull');
+    const cityEl = document.getElementById('v131WeatherCityTitle');
+    if (big) big.textContent = `${Math.round(w.temp)}°C`;
+    if (desc) desc.textContent = `${w.desc} • Open-Meteo`;
+    if (cityEl) {
+      const cName = (state.prayerCfg && state.prayerCfg.cityVal === 'GPS' && state.prayerCfg.gpsCityName)
+        ? state.prayerCfg.gpsCityName
+        : ((typeof window.v8GetActiveCityName === 'function') ? window.v8GetActiveCityName() : 'أبها');
+      cityEl.textContent = cName;
+    }
+  }
+
+  async function fetchLiveWeather(force = false) {
+    if (typeof window.v136SyncLocationAndWeather === 'function') { return window.v136SyncLocationAndWeather(force); }
+    const { lat, lng } = getActiveCoordsForWeather();
+    if (state.prayerCfg && state.prayerCfg.cityVal === 'GPS') {
+      resolveGpsCityNameIfNeeded(lat, lng);
+    }
+    try {
+      const cached = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || 'null');
+      if (!force && cached && (Date.now() - cached.ts) < 20 * 60 * 1000 && Math.abs(cached.lat - lat) < 0.08 && Math.abs(cached.lng - lng) < 0.08) {
+        renderWeatherPillUI(cached);
+        return;
+      }
+    } catch {}
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code,is_day&timezone=auto`;
+      const r = await fetch(url);
+      if (!r.ok) return;
+      const j = await r.json();
+      const cur = j && j.current;
+      if (!cur) return;
+      const info = weatherCodeToArabic(cur.weather_code, cur.is_day === 1);
+      const data = { temp: cur.temperature_2m, desc: info.desc, ico: info.ico, lat, lng, ts: Date.now() };
+      try { localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(data)); } catch {}
+      renderWeatherPillUI(data);
+    } catch {}
+  }
+
+  function injectWeatherAndProfileButtonsInHeader() {
+    const actions = document.querySelector('#v13Header .v13-header-actions');
+    if (!actions) return;
+
+    if (!document.getElementById('v131WeatherPill')) {
+      const wp = document.createElement('button');
+      wp.type = 'button';
+      wp.id = 'v131WeatherPill';
+      wp.className = 'v131-weather-pill';
+      wp.title = 'حالة الطقس الحالية — اضغط لتحديث الموقع أو تخصيص الملف الشخصي';
+      wp.innerHTML = '<span>🌤️</span><span class="v131-weather-temp">--°</span><span class="v131-weather-desc">الطقس</span>';
+      wp.onclick = openV13ProfileModal;
+      actions.insertBefore(wp, actions.firstChild);
+    }
+
+    if (!document.getElementById('v131ThemeHeaderBtn')) {
+      const tb = document.createElement('button');
+      tb.type = 'button';
+      tb.id = 'v131ThemeHeaderBtn';
+      tb.className = 'v13-circle-btn v13-mobile-only-btn';
+      tb.title = 'استوديو الـ 28 ثيماً والخلفيات المعمارية';
+      tb.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>';
+      tb.onclick = () => document.getElementById('openThemeStudioBtn')?.click();
+      actions.insertBefore(tb, document.getElementById('v13BellBtn'));
+    }
+
+    if (!document.getElementById('v131ProfileBtn')) {
+      const pb = document.createElement('button');
+      pb.type = 'button';
+      pb.id = 'v131ProfileBtn';
+      pb.className = 'v13-circle-btn';
+      pb.title = 'الملف الشخصي والطقس';
+      pb.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+      pb.onclick = openV13ProfileModal;
+      actions.appendChild(pb);
+    }
+  }
+
+  function openV13ProfileModal() {
+    const m = document.getElementById('v13ProfileModal');
+    if (!m) return;
+    const inp = document.getElementById('v13ProfileNameInput');
+    const chk = document.getElementById('v13ShowRamadanToggle');
+    if (inp) inp.value = getSavedUserName();
+    if (chk) chk.checked = isRamadanChipEnabled();
+    fetchLiveWeather(false);
+    m.classList.add('open');
+    m.setAttribute('aria-hidden', 'false');
+  }
+
+  function wireProfileModal() {
+    const sv = document.getElementById('v13ProfileSaveBtn');
+    const cl = document.getElementById('v13ProfileClearBtn');
+    const rf = document.getElementById('v131RefreshGpsWeatherBtn');
+    const op = document.getElementById('v131OpenPrayerFromProfileBtn');
+    if (sv) sv.onclick = () => {
+      const nm = (document.getElementById('v13ProfileNameInput')?.value || '').trim();
+      const rm = !!document.getElementById('v13ShowRamadanToggle')?.checked;
+      localStorage.setItem(PROFILE_NAME_KEY, nm);
+      localStorage.setItem(SHOW_RAMADAN_KEY, rm ? '1' : '0');
+      refreshHeaderGreetingAndRamadan();
+      if (typeof closeModal === 'function') closeModal('v13ProfileModal');
+      if (typeof showToast === 'function') showToast('تم حفظ بطاقة الملف الشخصي ✅');
+    };
+    if (cl) cl.onclick = () => {
+      const inp = document.getElementById('v13ProfileNameInput');
+      if (inp) inp.value = '';
+      localStorage.removeItem(PROFILE_NAME_KEY);
+      refreshHeaderGreetingAndRamadan();
+      if (typeof showToast === 'function') showToast('تم إرجاع التحية التلقائية العامة');
+    };
+    if (rf) rf.onclick = () => {
+      document.getElementById('gpsLocationBtn')?.click();
+      setTimeout(() => fetchLiveWeather(true), 1400);
+    };
+    if (op) op.onclick = () => {
+      if (typeof closeModal === 'function') closeModal('v13ProfileModal');
+      document.getElementById('v8CityPillBtn')?.click();
+    };
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. AUTO-HIDE PLAYER BAR ON SCROLL (ACROSS ALL PAGES — DESKTOP & MOBILE)
+  // --------------------------------------------------------------------------
+  function wireAutoHidePlayerOnScroll() {
+    const bar = document.getElementById('playerBar');
+    if (!bar || bar.dataset.v131AutoHideWired) return;
+    bar.dataset.v131AutoHideWired = '1';
+
+    let peekBtn = document.getElementById('v131PlayerPeekBtn');
+    if (!peekBtn) {
+      peekBtn = document.createElement('button');
+      peekBtn.type = 'button';
+      peekBtn.id = 'v131PlayerPeekBtn';
+      peekBtn.className = 'v131-player-peek-btn';
+      peekBtn.innerHTML = '<span>⌃</span><span id="v131PeekTitle">إظهار المشغّل</span>';
+      document.body.appendChild(peekBtn);
+    }
+
+    let hidden = false;
+    const setHidden = (hide) => {
+      if (document.body.classList.contains('v8-player-hidden')) {
+        peekBtn.classList.remove('visible');
+        return;
+      }
+      hidden = !!hide;
+      bar.classList.toggle('v131-autohide-hidden', hidden);
+      const curName = document.getElementById('playerName')?.textContent?.trim();
+      const pt = document.getElementById('v131PeekTitle');
+      if (pt) pt.textContent = (curName && curName !== 'اختر قناة لبدء الاستماع') ? curName.slice(0, 26) : 'إظهار المشغّل';
+      peekBtn.classList.toggle('visible', hidden);
+    };
+
+    peekBtn.onclick = () => setHidden(false);
+
+    let lastMainY = 0;
+    let lastWinY = 0;
+    const handleDelta = (curY, prevY) => {
+      const diff = curY - prevY;
+      if (curY < 40) { setHidden(false); return; }
+      if (diff > 14 && !hidden) setHidden(true);
+      else if (diff < -10 && hidden) setHidden(false);
+    };
+
+    const mainEl = document.querySelector('main.main');
+    if (mainEl) {
+      mainEl.addEventListener('scroll', () => {
+        const y = mainEl.scrollTop || 0;
+        handleDelta(y, lastMainY);
+        lastMainY = y;
+      }, { passive: true });
+    }
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY || 0;
+      handleDelta(y, lastWinY);
+      lastWinY = y;
+    }, { passive: true });
+
+    // Reveal gently when mouse approaches bottom edge on Desktop
+    document.addEventListener('mousemove', (e) => {
+      if (hidden && e.clientY >= window.innerHeight - 64) {
+        setHidden(false);
+      }
+    }, { passive: true });
+
+    // Always reveal whenever user switches category or starts playback
+    bar.addEventListener('mouseenter', () => setHidden(false));
+    window.v131RevealPlayerBar = () => setHidden(false);
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. MUTUALLY EXCLUSIVE SIDEBAR ACCORDIONS & AUTO-CLOSE DRAWER ON TOOL CLICK
+  // --------------------------------------------------------------------------
+  function wireExclusiveSidebarAccordions() {
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar || sidebar.dataset.v131AccWired) return;
+    sidebar.dataset.v131AccWired = '1';
+
+    const setBottomAcc = (headId, bodyId, open) => {
+      const h = document.getElementById(headId);
+      const b = document.getElementById(bodyId);
+      if (!h || !b) return;
+      b.classList.toggle('v11-tools-collapsed', !open);
+      b.style.display = open ? '' : 'none';
+      h.classList.toggle('is-open', open);
+      h.setAttribute('aria-expanded', String(open));
+    };
+
+    const closeTopNavGroups = () => {
+      if (typeof v11SetOpenNavGroup === 'function') v11SetOpenNavGroup('__none__');
+      sidebar.querySelectorAll('#navList .nav-acc-group.is-open').forEach(g => {
+        g.classList.remove('is-open');
+        const h = g.querySelector('.nav-acc-head');
+        if (h) h.setAttribute('aria-expanded', 'false');
+      });
+    };
+
+    // Delegate click on sidebar to enforce exclusive accordion opening & auto-close drawer on item click
+    sidebar.addEventListener('click', (e) => {
+      const topHead = e.target.closest('#navList .nav-acc-head');
+      if (topHead) {
+        setBottomAcc('v11ToolsAccHead', 'v11SidebarTools', false);
+        setBottomAcc('v111ActionsAccHead', 'v111SidebarActions', false);
+        return;
+      }
+      const toolsHead = e.target.closest('#v11ToolsAccHead');
+      if (toolsHead) {
+        e.preventDefault();
+        e.stopPropagation();
+        const tBody = document.getElementById('v11SidebarTools');
+        const willOpen = tBody && (tBody.classList.contains('v11-tools-collapsed') || tBody.style.display === 'none');
+        closeTopNavGroups();
+        setBottomAcc('v111ActionsAccHead', 'v111SidebarActions', false);
+        setBottomAcc('v11ToolsAccHead', 'v11SidebarTools', !!willOpen);
+        return;
+      }
+      const actHead = e.target.closest('#v111ActionsAccHead');
+      if (actHead) {
+        e.preventDefault();
+        e.stopPropagation();
+        const aBody = document.getElementById('v111SidebarActions');
+        const willOpen = aBody && (aBody.classList.contains('v11-tools-collapsed') || aBody.style.display === 'none');
+        closeTopNavGroups();
+        setBottomAcc('v11ToolsAccHead', 'v11SidebarTools', false);
+        setBottomAcc('v111ActionsAccHead', 'v111SidebarActions', !!willOpen);
+        return;
+      }
+      // Close drawer automatically after clicking any tool/action button inside sidebar
+      const clickedBtn = e.target.closest('#v11SidebarTools button, #v111SidebarActions button, #navList .nav-item');
+      if (clickedBtn && typeof setMenuOpen === 'function') {
+        setTimeout(() => setMenuOpen(false), 60);
+      }
+    }, true);
+
+    setBottomAcc('v11ToolsAccHead', 'v11SidebarTools', false);
+    setBottomAcc('v111ActionsAccHead', 'v111SidebarActions', false);
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. PRAYER OFFSET SELECTOR + RAIL THEME STUDIO LAUNCHER + REAL GPS CITY NAME
+  // --------------------------------------------------------------------------
+  function wirePrayerOffsetAndThemeStudio() {
+    const offSel = document.getElementById('v131PrayerOffsetSelect');
+    if (offSel) {
+      offSel.value = String((state.prayerCfg && state.prayerCfg.minuteOffset) || 0);
+      offSel.onchange = () => {
+        state.prayerCfg.minuteOffset = parseInt(offSel.value, 10) || 0;
+        if (typeof saveJSON === 'function' && typeof STORAGE_KEYS !== 'undefined') {
+          saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
+        }
+        if (typeof loadPrayerTimes === 'function') loadPrayerTimes();
+        if (typeof showToast === 'function') showToast(`تم ضبط تعديل المواقيت (${offSel.value} د) ✅`);
+      };
+    }
+
+    // Override Desktop Rail "المظهر" button to open the full 28-Theme & Architectural Backdrop Studio directly!
+    const railThemeBtn = document.getElementById('v13RailThemeBtn');
+    if (railThemeBtn) {
+      railThemeBtn.title = 'استوديو الـ 28 ثيماً والخلفيات المعمارية';
+      railThemeBtn.onclick = () => document.getElementById('openThemeStudioBtn')?.click();
+    }
+
+    // Add quick Dark/Light toggle button inside Theme Studio modal header bar
+    const autoBar = document.querySelector('#themeStudioModal .v7-auto-theme-bar');
+    if (autoBar && !document.getElementById('v131QuickDarkLightBtn')) {
+      const qBtn = document.createElement('button');
+      qBtn.type = 'button';
+      qBtn.id = 'v131QuickDarkLightBtn';
+      qBtn.className = 'btn btn-sm btn-primary';
+      qBtn.textContent = '🌓 تبديل سريع (داكن / فاتح)';
+      qBtn.onclick = () => {
+        const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+        const isL = ['light', 'parchment', 'azhar-marble', 'mughal-jade', 'muscat-pearl'].includes(cur);
+        if (typeof setTheme === 'function') setTheme(isL ? 'rawdah' : 'light');
+      };
+      autoBar.appendChild(qBtn);
+    }
+
+    // Override v8GetActiveCityName to return cached real Arabic GPS city name instead of raw "موقعي GPS"
+    if (typeof window.v8GetActiveCityName === 'function') {
+      const origCity = window.v8GetActiveCityName;
+      window.v8GetActiveCityName = function() {
+        if (state && state.prayerCfg && state.prayerCfg.cityVal === 'GPS' && state.prayerCfg.gpsCityName) {
+          return state.prayerCfg.gpsCityName;
+        }
+        return origCity();
+      };
+    }
+
+    // Re-fetch weather when citySelect changes
+    const cSel = document.getElementById('citySelect');
+    if (cSel) cSel.addEventListener('change', () => setTimeout(() => fetchLiveWeather(true), 250));
+  }
+
+  function bootV131() {
+    injectWeatherAndProfileButtonsInHeader();
+    refreshHeaderGreetingAndRamadan();
+    wireProfileModal();
+    wireAutoHidePlayerOnScroll();
+    wireExclusiveSidebarAccordions();
+    wirePrayerOffsetAndThemeStudio();
+    fetchLiveWeather(false);
+
+    // Ensure greeting & weather stay refreshed after v8RenderHomeView
+    if (typeof window.v8RenderHomeView === 'function') {
+      const prevH = window.v8RenderHomeView;
+      window.v8RenderHomeView = function() {
+        prevH();
+        injectWeatherAndProfileButtonsInHeader();
+        refreshHeaderGreetingAndRamadan();
+      };
+    }
+    // Reveal player bar when user navigates or starts playing
+    if (typeof window.playStation === 'function') {
+      const prevP = window.playStation;
+      window.playStation = function(st) {
+        prevP(st);
+        if (window.v131RevealPlayerBar) window.v131RevealPlayerBar();
+      };
+      playStation = window.playStation;
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV131, 60));
+  else setTimeout(bootV131, 60);
+})();
+
+
+/* ===== MODULE: v13.2-live-hero-player-fixed-menu-rich-peek-real-photos.js ===== */
+(function initV132Suite() {
+  function fmtMMSS(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '00:00';
+    const s = Math.floor(sec);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. LIVE INTERACTIVE HERO MEDIA PLAYER CARD ON HOME SCREEN
+  // --------------------------------------------------------------------------
+  function upgradeHeroCardLive() {
+    const heroCard = document.querySelector('#homePanel .v13-hero-card');
+    if (!heroCard) return;
+
+    // Build interactive controls & live seek bar inside Hero Card if not upgraded yet
+    if (!heroCard.dataset.v132LiveUpgraded) {
+      heroCard.dataset.v132LiveUpgraded = '1';
+      const oldProg = heroCard.querySelector('.v13-hero-prog-row');
+      const oldActs = heroCard.querySelector('.v13-hero-actions');
+      if (oldProg && oldActs) {
+        const liveWrap = document.createElement('div');
+        liveWrap.className = 'v132-hero-live-wrap';
+        liveWrap.innerHTML = `
+          <div class="v132-hero-seek-row">
+            <span id="v132HeroCurTime">00:00</span>
+            <input type="range" id="v132HeroSeek" class="v132-hero-seek-slider" min="0" max="100" value="0" step="0.5" title="تقديم أو ترجيع التلاوة والبودكاست" />
+            <span id="v132HeroDurTime">مباشر</span>
+          </div>
+          <div class="v132-hero-ctrl-strip">
+            <button type="button" class="v132-hero-icobtn" id="v132HeroPrevBtn" title="القناة أو السورة السابقة">⏮</button>
+            <button type="button" class="v132-hero-icobtn" id="v132HeroBack15Btn" title="رجوع 15 ثانية" style="display:none;font-size:11px;">-15</button>
+            <button type="button" class="v13-btn-primary" id="v132HeroPlayPauseBtn" style="padding:9px 22px;">
+              <span id="v132HeroPlayIco">▶</span>
+              <span id="v132HeroPlayLbl">تشغيل</span>
+            </button>
+            <button type="button" class="v132-hero-icobtn" id="v132HeroFwd15Btn" title="تقديم 15 ثانية" style="display:none;font-size:11px;">+15</button>
+            <button type="button" class="v132-hero-icobtn" id="v132HeroNextBtn" title="القناة أو السورة التالية">⏭</button>
+            <button type="button" class="v132-hero-icobtn" id="v132HeroMuteBtn" title="كتم / تشغيل الصوت">🔊</button>
+            <button type="button" class="v13-btn-glass" id="v132HeroExpandBtn" style="padding:8px 14px;font-size:12.5px;">⌃ المشغّل الكامل</button>
+            <button type="button" class="v13-btn-glass" id="v132HeroMushafBtn2" style="padding:8px 14px;font-size:12.5px;">📖 المصحف</button>
+          </div>
+        `;
+        oldProg.replaceWith(liveWrap);
+        oldActs.remove();
+
+        // Add live animated equalizer to pill
+        const pill = heroCard.querySelector('.v13-hero-pill');
+        if (pill && !pill.querySelector('.v132-live-eq')) {
+          pill.insertAdjacentHTML('beforeend', '<span class="v132-live-eq" id="v132HeroEq"><span></span><span></span><span></span><span></span></span>');
+        }
+
+        // Bind Hero Interactive Controls
+        document.getElementById('v132HeroPlayPauseBtn').onclick = () => {
+          if (typeof togglePlayPause === 'function') togglePlayPause();
+        };
+        document.getElementById('v132HeroPrevBtn').onclick = () => {
+          if (typeof playAdjacent === 'function') playAdjacent(-1);
+        };
+        document.getElementById('v132HeroNextBtn').onclick = () => {
+          if (typeof playAdjacent === 'function') playAdjacent(1);
+        };
+        document.getElementById('v132HeroBack15Btn').onclick = () => {
+          if (typeof audio !== 'undefined' && Number.isFinite(audio.currentTime)) {
+            audio.currentTime = Math.max(0, audio.currentTime - 15);
+          }
+        };
+        document.getElementById('v132HeroFwd15Btn').onclick = () => {
+          if (typeof audio !== 'undefined' && Number.isFinite(audio.duration)) {
+            audio.currentTime = Math.min(audio.duration, audio.currentTime + 15);
+          }
+        };
+        document.getElementById('v132HeroMuteBtn').onclick = () => {
+          document.getElementById('muteBtn')?.click();
+          syncHeroLiveState();
+        };
+        document.getElementById('v132HeroExpandBtn').onclick = () => {
+          if (typeof openNowPlayingSheet === 'function') openNowPlayingSheet();
+        };
+        document.getElementById('v132HeroMushafBtn2').onclick = () => {
+          if (typeof window.v8OpenLastMushaf === 'function') window.v8OpenLastMushaf();
+          else if (typeof switchCategory === 'function') switchCategory('MUSHAF');
+        };
+        const seekEl = document.getElementById('v132HeroSeek');
+        if (seekEl) {
+          seekEl.oninput = () => {
+            if (typeof audio !== 'undefined' && Number.isFinite(audio.duration) && audio.duration > 0) {
+              audio.currentTime = (Number(seekEl.value) / 100) * audio.duration;
+            }
+          };
+        }
+      }
+    }
+    syncHeroLiveState();
+  }
+
+  function syncHeroLiveState() {
+    const heroCard = document.querySelector('#homePanel .v13-hero-card');
+    if (!heroCard) return;
+
+    const curSt = state && state.currentStation;
+    const isPlaying = !!(state && state.isPlaying && typeof audio !== 'undefined' && !audio.paused);
+    const hasFiniteDur = (typeof audio !== 'undefined' && Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 86400);
+
+    const titleEl = heroCard.querySelector('.v13-hero-title');
+    const metaEl = heroCard.querySelector('.v13-hero-meta');
+    const topSubEl = heroCard.querySelector('.v13-hero-sub-top');
+    const eqEl = document.getElementById('v132HeroEq');
+    const playIco = document.getElementById('v132HeroPlayIco');
+    const playLbl = document.getElementById('v132HeroPlayLbl');
+    const muteBtn = document.getElementById('v132HeroMuteBtn');
+    const curT = document.getElementById('v132HeroCurTime');
+    const durT = document.getElementById('v132HeroDurTime');
+    const seekEl = document.getElementById('v132HeroSeek');
+    const b15 = document.getElementById('v132HeroBack15Btn');
+    const f15 = document.getElementById('v132HeroFwd15Btn');
+
+    if (curSt) {
+      if (titleEl) titleEl.textContent = (document.getElementById('playerName')?.textContent?.trim()) || curSt.name;
+      if (metaEl) metaEl.textContent = curSt.group || 'يونس راديو • بث صوتي';
+    }
+    if (topSubEl) {
+      topSubEl.textContent = isPlaying
+        ? (hasFiniteDur ? 'جاري التشغيل الآن' : 'يبث الآن مباشرة • HD')
+        : (curSt ? 'متوقف مؤقتاً — اضغط للمتابعة' : 'اختر تلاوة أو محطة لبدء الاستماع');
+    }
+    if (eqEl) eqEl.classList.toggle('playing', isPlaying);
+    if (playIco) playIco.textContent = isPlaying ? '⏸' : '▶';
+    if (playLbl) playLbl.textContent = isPlaying ? 'إيقاف مؤقت' : (curSt ? 'متابعة' : 'تشغيل');
+    if (muteBtn && typeof audio !== 'undefined') muteBtn.textContent = audio.muted ? '🔇' : '🔊';
+
+    if (b15) b15.style.display = hasFiniteDur ? 'inline-flex' : 'none';
+    if (f15) f15.style.display = hasFiniteDur ? 'inline-flex' : 'none';
+
+    if (hasFiniteDur) {
+      const cur = audio.currentTime || 0;
+      const dur = audio.duration || 1;
+      if (curT) curT.textContent = fmtMMSS(cur);
+      if (durT) durT.textContent = fmtMMSS(dur);
+      if (seekEl) {
+        seekEl.disabled = false;
+        seekEl.value = String(Math.min(100, Math.max(0, (cur / dur) * 100)));
+      }
+    } else {
+      if (curT) curT.textContent = isPlaying ? 'مباشر' : '00:00';
+      if (durT) durT.textContent = 'LIVE';
+      if (seekEl) {
+        seekEl.disabled = true;
+        seekEl.value = isPlaying ? '100' : '0';
+      }
+    }
+
+    // Also sync mini peek pill play/pause icon
+    const peekPlay = document.getElementById('v132PeekPlayBtn');
+    if (peekPlay) peekPlay.textContent = isPlaying ? '⏸' : '▶';
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. BULLETPROOF MENU BUTTON & SIDEBAR DRAWER TOGGLE
+  // --------------------------------------------------------------------------
+  function ensureMenuButtonsBulletproof() {
+    const toggleDrawerSafe = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebarBackdrop');
+      if (!sb) return;
+      const nextOpen = !sb.classList.contains('open');
+      sb.classList.toggle('open', nextOpen);
+      if (bd) bd.classList.toggle('open', nextOpen);
+      document.body.classList.toggle('menu-open', nextOpen);
+      const tgl = document.getElementById('menuToggleBtn');
+      if (tgl) tgl.setAttribute('aria-expanded', String(nextOpen));
+    };
+
+    const mBtn = document.getElementById('v13MenuBtn');
+    const rBtn = document.getElementById('v13RailDrawerBtn');
+    if (mBtn) mBtn.onclick = toggleDrawerSafe;
+    if (rBtn) rBtn.onclick = toggleDrawerSafe;
+
+    const bd = document.getElementById('sidebarBackdrop');
+    if (bd) {
+      bd.onclick = () => {
+        const sb = document.getElementById('sidebar');
+        if (sb) sb.classList.remove('open');
+        bd.classList.remove('open');
+        document.body.classList.remove('menu-open');
+      };
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. UPGRADE MINI PEEK PILL WITH DIRECT CONTROLS + LOCK-OPEN ON TAP
+  // --------------------------------------------------------------------------
+  function upgradeMiniPeekPill() {
+    const peekBtn = document.getElementById('v131PlayerPeekBtn');
+    const bar = document.getElementById('playerBar');
+    if (!peekBtn || !bar || peekBtn.dataset.v132Rich) return;
+    peekBtn.dataset.v132Rich = '1';
+
+    peekBtn.innerHTML = `
+      <span class="v132-peek-ctrl is-play" id="v132PeekPlayBtn" title="تشغيل / إيقاف مؤقت">▶</span>
+      <span id="v131PeekTitle" style="max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">لوحة التحكم</span>
+      <span class="v132-peek-ctrl" id="v132PeekExpandBtn" title="إظهار شريط التحكم الكامل">⌃</span>
+    `;
+
+    let lockRevealUntil = 0;
+    const revealFullBar = () => {
+      lockRevealUntil = Date.now() + 2600;
+      bar.classList.remove('v131-autohide-hidden');
+      peekBtn.classList.remove('visible');
+    };
+
+    // Guard against immediate scroll inertia re-hiding bar right after clicking peek pill
+    const mo = new MutationObserver(() => {
+      if (Date.now() < lockRevealUntil && bar.classList.contains('v131-autohide-hidden')) {
+        bar.classList.remove('v131-autohide-hidden');
+        peekBtn.classList.remove('visible');
+      }
+    });
+    mo.observe(bar, { attributes: true, attributeFilter: ['class'] });
+
+    document.getElementById('v132PeekPlayBtn').onclick = (e) => {
+      e.stopPropagation();
+      if (typeof togglePlayPause === 'function') togglePlayPause();
+      setTimeout(syncHeroLiveState, 80);
+    };
+    document.getElementById('v132PeekExpandBtn').onclick = (e) => {
+      e.stopPropagation();
+      revealFullBar();
+    };
+    peekBtn.onclick = revealFullBar;
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. GPS REVERSE GEOCODE + LIVE WEATHER BRIDGE
+  // --------------------------------------------------------------------------
+  window.v132SyncGpsCityAndWeather = async function(lat, lng) {
+    try {
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=ar`);
+      if (r.ok) {
+        const d = await r.json();
+        const city = d.city || d.locality || d.principalSubdivision || '';
+        const reg = d.principalSubdivision && d.principalSubdivision !== city ? d.principalSubdivision : '';
+        const lbl = city ? (reg ? `${city}، ${reg}` : city) : `${lat}, ${lng}`;
+        state.prayerCfg.gpsCityName = lbl;
+        if (typeof saveJSON === 'function' && typeof STORAGE_KEYS !== 'undefined') {
+          saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
+        }
+        const sl = document.getElementById('v13SideCityLabel'); if (sl) sl.textContent = lbl;
+        const wc = document.getElementById('v131WeatherCityTitle'); if (wc) wc.textContent = lbl;
+        const opt = document.querySelector('#citySelect option[value="GPS"]');
+        if (opt) opt.textContent = `📍 ${lbl}`;
+      }
+    } catch {}
+    // Also refresh Open-Meteo weather pill directly
+    try {
+      const wr = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code,is_day&timezone=auto`);
+      if (wr.ok) {
+        const wj = await wr.json();
+        const cur = wj && wj.current;
+        if (cur) {
+          const isDay = cur.is_day === 1;
+          const ico = cur.weather_code === 0 ? (isDay ? '☀️' : '🌙') : ([1,2,3].includes(cur.weather_code) ? '⛅' : '🌧️');
+          const desc = cur.weather_code === 0 ? (isDay ? 'سماء صافية' : 'سماء صافية ليلاً') : 'طقس معتدل';
+          const pill = document.getElementById('v131WeatherPill');
+          if (pill) pill.innerHTML = `<span>${ico}</span><span class="v131-weather-temp">${Math.round(cur.temperature_2m)}°</span><span class="v131-weather-desc">${desc}</span>`;
+          const big = document.getElementById('v131WeatherTempBig');
+          if (big) big.textContent = `${Math.round(cur.temperature_2m)}°C`;
+        }
+      }
+    } catch {}
+  };
+
+  function bootV132() {
+    ensureMenuButtonsBulletproof();
+    upgradeHeroCardLive();
+    upgradeMiniPeekPill();
+
+    // Hook Home re-render so Hero card is ALWAYS live & interactive
+    if (typeof window.v8RenderHomeView === 'function') {
+      const prevH = window.v8RenderHomeView;
+      window.v8RenderHomeView = function() {
+        prevH();
+        ensureMenuButtonsBulletproof();
+        upgradeHeroCardLive();
+      };
+    }
+
+    // Hook audio element events so Hero card updates in real-time!
+    if (typeof audio !== 'undefined' && audio && !audio.dataset.v132Bound) {
+      audio.dataset.v132Bound = '1';
+      ['play', 'playing', 'pause', 'ended', 'loadedmetadata', 'timeupdate', 'volumechange'].forEach(ev => {
+        audio.addEventListener(ev, syncHeroLiveState);
+      });
+    }
+
+    // Sync on station/surah changes
+    if (typeof window.playStation === 'function') {
+      const prevPS = window.playStation;
+      window.playStation = function(st) {
+        prevPS(st);
+        setTimeout(syncHeroLiveState, 80);
+      };
+      playStation = window.playStation;
+    }
+    if (typeof window.playSurah === 'function') {
+      const prevSur = window.playSurah;
+      window.playSurah = function(st, num) {
+        prevSur(st, num);
+        setTimeout(syncHeroLiveState, 80);
+      };
+      playSurah = window.playSurah;
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV132, 90));
+  else setTimeout(bootV132, 90);
+})();
+
+
+/* ===== MODULE: v13.3-right-logo-menu-autohide-rail-settings-focus.js ===== */
+(function initV133Polish() {
+  const RAIL_PIN_KEY = 'younis_v133_rail_pinned';
+  const MENU_SVG = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>';
+
+  function openDrawerExclusive(mode) {
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sidebarBackdrop');
+    if (!sb) return;
+    const isAlreadyOpen = sb.classList.contains('open');
+
+    if (mode === 'settings') {
+      sb.classList.add('open');
+      if (bd) bd.classList.add('open');
+      document.body.classList.add('menu-open');
+
+      // Close top nav accordions and smart tools, then open "الإعدادات والتحديثات" directly!
+      if (typeof v11SetOpenNavGroup === 'function') v11SetOpenNavGroup('__none__');
+      sb.querySelectorAll('#navList .nav-acc-group.is-open').forEach(g => g.classList.remove('is-open'));
+      const tHead = document.getElementById('v11ToolsAccHead');
+      const tBody = document.getElementById('v11SidebarTools');
+      if (tHead && tBody) {
+        tBody.classList.add('v11-tools-collapsed');
+        tBody.style.display = 'none';
+        tHead.classList.remove('is-open');
+        tHead.setAttribute('aria-expanded', 'false');
+      }
+      const aHead = document.getElementById('v111ActionsAccHead');
+      const aBody = document.getElementById('v111SidebarActions');
+      if (aHead && aBody) {
+        aBody.classList.remove('v11-tools-collapsed');
+        aBody.style.display = '';
+        aHead.classList.add('is-open');
+        aHead.setAttribute('aria-expanded', 'true');
+        setTimeout(() => aHead.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+      }
+      return;
+    }
+
+    const nextOpen = !isAlreadyOpen;
+    sb.classList.toggle('open', nextOpen);
+    if (bd) bd.classList.toggle('open', nextOpen);
+    document.body.classList.toggle('menu-open', nextOpen);
+    const tgl = document.getElementById('menuToggleBtn');
+    if (tgl) tgl.setAttribute('aria-expanded', String(nextOpen));
+  }
+
+  function upgradeHeaderWithLogoAndRightMenu() {
+    const hdr = document.getElementById('v13Header');
+    if (!hdr) return;
+
+    // Move #v13MenuBtn from left actions to far right next to Brand Logo
+    const oldMenuBtn = document.getElementById('v13MenuBtn');
+    const greetBox = hdr.querySelector('.v13-header-greet');
+    if (!greetBox) return;
+
+    let rightCluster = document.getElementById('v133HeaderRightCluster');
+    if (!rightCluster) {
+      rightCluster = document.createElement('div');
+      rightCluster.id = 'v133HeaderRightCluster';
+      rightCluster.className = 'v133-header-right-cluster';
+
+      const menuBtn = oldMenuBtn || document.createElement('button');
+      menuBtn.type = 'button';
+      menuBtn.id = 'v13MenuBtn';
+      menuBtn.className = 'v13-circle-btn';
+      menuBtn.title = 'فتح قائمة الأقسام والأدوات';
+      menuBtn.innerHTML = MENU_SVG;
+      menuBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openDrawerExclusive('toggle'); };
+
+      const brandBtn = document.createElement('button');
+      brandBtn.type = 'button';
+      brandBtn.id = 'v133BrandBtn';
+      brandBtn.className = 'v133-brand-btn';
+      brandBtn.title = 'يونس راديو — العودة للرئيسية';
+      brandBtn.innerHTML = `
+        <span class="v133-brand-logo-wrap"><img src="./icons/icon-192.png" alt="يونس راديو" /></span>
+        <span class="v9-calligraphy-title v133-brand-name">يونس راديو</span>
+      `;
+      brandBtn.onclick = () => {
+        if (typeof switchCategory === 'function') switchCategory('HOME');
+      };
+
+      const div = document.createElement('span');
+      div.className = 'v133-header-divider';
+
+      hdr.insertBefore(rightCluster, greetBox);
+      rightCluster.appendChild(menuBtn);
+      rightCluster.appendChild(brandBtn);
+      rightCluster.appendChild(div);
+      rightCluster.appendChild(greetBox);
+    } else if (oldMenuBtn && oldMenuBtn.parentElement !== rightCluster) {
+      rightCluster.insertBefore(oldMenuBtn, rightCluster.firstChild);
+      oldMenuBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openDrawerExclusive('toggle'); };
+    }
+  }
+
+  function upgradeDesktopRailAutoHideAndSettings() {
+    const rail = document.getElementById('v13DesktopRail');
+    if (!rail) return;
+
+    // 1. Replace top headphones button with Menu (☰) button
+    const topLogoBtn = document.getElementById('v13RailLogo');
+    if (topLogoBtn) {
+      topLogoBtn.innerHTML = MENU_SVG;
+      topLogoBtn.title = 'فتح قائمة الأقسام والأدوات';
+      topLogoBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openDrawerExclusive('toggle'); };
+    }
+
+    // 2. Make bottom "الإعدادات" open drawer directly to Settings & Updates section!
+    const setBtn = document.getElementById('v13RailDrawerBtn');
+    if (setBtn) {
+      setBtn.title = 'فتح الإعدادات والتحديثات مباشرة';
+      setBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openDrawerExclusive('settings'); };
+    }
+
+    // 3. Add Pin (📌) button to toggle Auto-Hide Rail vs Pinned Rail (default: Auto-Hide ON for max space!)
+    const applyPinState = (pinned) => {
+      document.body.classList.toggle('v133-rail-autohide', !pinned);
+      const pBtn = document.getElementById('v133RailPinBtn');
+      if (pBtn) {
+        pBtn.classList.toggle('is-pinned', pinned);
+        pBtn.title = pinned ? 'إلغاء تثبيت الشريط الجانبي (إخفاء تلقائي لمساحة أكبر)' : 'تثبيت الشريط الجانبي بشكل دائم';
+        pBtn.textContent = pinned ? '📌' : '⇄';
+      }
+    };
+
+    const railBottom = rail.querySelector('.v13-rail-bottom');
+    if (railBottom && !document.getElementById('v133RailPinBtn')) {
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.id = 'v133RailPinBtn';
+      pinBtn.className = 'v133-pin-btn';
+      pinBtn.onclick = (e) => {
+        e.stopPropagation();
+        const curPinned = localStorage.getItem(RAIL_PIN_KEY) === '1';
+        const nextPinned = !curPinned;
+        localStorage.setItem(RAIL_PIN_KEY, nextPinned ? '1' : '0');
+        applyPinState(nextPinned);
+        if (typeof showToast === 'function') {
+          showToast(nextPinned ? 'تم تثبيت الشريط الجانبي 📌' : 'تم تفعيل الإخفاء التلقائي للشريط لمساحة أكبر ✨');
+        }
+      };
+      railBottom.appendChild(pinBtn);
+    }
+
+    const isPinned = localStorage.getItem(RAIL_PIN_KEY) === '1';
+    applyPinState(isPinned);
+
+    // Reveal rail smoothly when mouse approaches far right edge on desktop
+    if (!document.body.dataset.v133EdgeHoverBound) {
+      document.body.dataset.v133EdgeHoverBound = '1';
+      let edgeTimer = null;
+      document.addEventListener('mousemove', (e) => {
+        if (!document.body.classList.contains('v133-rail-autohide')) return;
+        const nearRight = e.clientX >= window.innerWidth - 18;
+        const overRail = e.clientX >= window.innerWidth - 90;
+        if (nearRight) {
+          clearTimeout(edgeTimer);
+          rail.classList.add('v133-rail-peek');
+        } else if (!overRail && rail.classList.contains('v133-rail-peek')) {
+          clearTimeout(edgeTimer);
+          edgeTimer = setTimeout(() => rail.classList.remove('v133-rail-peek'), 260);
+        }
+      }, { passive: true });
+    }
+  }
+
+  function bootV133() {
+    upgradeHeaderWithLogoAndRightMenu();
+    upgradeDesktopRailAutoHideAndSettings();
+
+    if (typeof window.v8RenderHomeView === 'function') {
+      const prevH = window.v8RenderHomeView;
+      window.v8RenderHomeView = function() {
+        prevH();
+        upgradeHeaderWithLogoAndRightMenu();
+        upgradeDesktopRailAutoHideAndSettings();
+      };
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV133, 120));
+  else setTimeout(bootV133, 120);
+})();
+
+
+/* ===== MODULE: v13.4-real-station-artwork-everywhere-and-layout-polish.js ===== */
+(function initV134Engine() {
+  const ART_CACHE_KEY = 'younis_v138_real_art_cache_v2';
+  const DIRECT_MAP = {"cairo": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg", "mode": "photo", "badge": "القرآن • القاهرة 98.2", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23065f46%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23022c22%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23f0c95c%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23f0c95c%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D9%82%D8%B1%D8%A2%D9%86%20%D8%A7%D9%84%D9%83%D8%B1%D9%8A%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23f0c95c%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23022c22%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E98.2%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D9%86%20%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%20%E2%80%A2%20%D8%A8%D8%AB%20%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "saudi": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "mode": "photo", "badge": "القرآن • مكة المكرمة", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23047857%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23052e16%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23eab308%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23eab308%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D9%82%D8%B1%D8%A2%D9%86%20%D8%A7%D9%84%D9%83%D8%B1%D9%8A%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23eab308%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23052e16%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E100.0%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D9%86%20%D9%85%D9%83%D8%A9%20%D9%88%D8%A7%D9%84%D8%B1%D9%8A%D8%A7%D8%B6%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "nogoum-fm": {"url": "https://upload.wikimedia.org/wikipedia/commons/5/57/NogoumFM.png", "mode": "logo", "rb": "nogoum fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23172554%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23facc15%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23facc15%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D9%86%D8%AC%D9%88%D9%85%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23facc15%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23172554%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E100.6%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D8%B5%D8%B1%20%E2%80%A2%20%D8%A8%D9%88%D8%A8%20%D9%88%D8%AA%D8%B1%D9%81%D9%8A%D9%87%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "nile-fm": {"url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230369a1%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23082f49%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%2338bdf8%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3ENile%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%2338bdf8%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23082f49%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E104.2%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D8%B5%D8%B1%20%E2%80%A2%20%D9%85%D9%88%D8%B3%D9%8A%D9%82%D9%89%20%D9%88%D8%AA%D8%B1%D9%81%D9%8A%D9%87%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "mode": "photo", "rb": "nile fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230369a1%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23082f49%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%2338bdf8%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3ENile%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%2338bdf8%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23082f49%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E104.2%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D8%B5%D8%B1%20%E2%80%A2%20%D9%85%D9%88%D8%B3%D9%8A%D9%82%D9%89%20%D9%88%D8%AA%D8%B1%D9%81%D9%8A%D9%87%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "radio-9090": {"url": "https://upload.wikimedia.org/wikipedia/commons/a/a7/El_Radio_9090.png", "mode": "logo", "rb": "elradio 9090", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23b91c1c%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23450a0a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23facc15%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23facc15%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%209090%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23facc15%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23450a0a%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E90.90%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D8%B5%D8%B1%20%E2%80%A2%20%D9%85%D9%86%D9%88%D8%B9%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "mega-fm": {"url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23ea580c%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%237c2d12%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EMega%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23fde047%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%237c2d12%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E92.7%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D9%8A%D8%AC%D8%A7%20%D8%A5%D9%81%20%D8%A5%D9%85%20%E2%80%A2%20%D9%85%D8%B5%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "mode": "photo", "rb": "mega fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23ea580c%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%237c2d12%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EMega%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23fde047%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%237c2d12%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E92.7%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D9%8A%D8%AC%D8%A7%20%D8%A5%D9%81%20%D8%A5%D9%85%20%E2%80%A2%20%D9%85%D8%B5%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "nagham-fm": {"url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%237c3aed%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%232e1065%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23e879f9%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23e879f9%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D9%86%D8%BA%D9%85%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23e879f9%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%232e1065%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E105.3%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%B7%D8%B1%D8%A8%20%D9%88%D8%A3%D8%BA%D8%A7%D9%86%D9%8A%20%E2%80%A2%20%D9%85%D8%B5%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "mode": "photo", "rb": "nagham fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%237c3aed%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%232e1065%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23e879f9%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23e879f9%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D9%86%D8%BA%D9%85%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23e879f9%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%232e1065%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E105.3%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%B7%D8%B1%D8%A8%20%D9%88%D8%A3%D8%BA%D8%A7%D9%86%D9%8A%20%E2%80%A2%20%D9%85%D8%B5%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "sha3by-fm": {"url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23dc2626%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23450a0a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23fbbf24%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%B4%D8%B9%D8%A8%D9%8A%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23fbbf24%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23450a0a%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E95.0%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A5%D8%B0%D8%A7%D8%B9%D8%A9%20%D8%A7%D9%84%D8%A3%D8%BA%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D8%B4%D8%B9%D8%A8%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "mode": "photo", "rb": "sha3by", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23dc2626%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23450a0a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23fbbf24%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%B4%D8%B9%D8%A8%D9%8A%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23fbbf24%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23450a0a%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E95.0%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A5%D8%B0%D8%A7%D8%B9%D8%A9%20%D8%A7%D9%84%D8%A3%D8%BA%D8%A7%D9%86%D9%8A%20%D8%A7%D9%84%D8%B4%D8%B9%D8%A8%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "umm-kulthum": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7c/Umm_Kulthum_2.jpg/500px-Umm_Kulthum_2.jpg", "mode": "photo", "badge": "كوكب الشرق • أم كلثوم"}, "rotana-fm": {"url": "https://upload.wikimedia.org/wikipedia/commons/6/68/Rotana_Media_Group_Logo.png", "mode": "logo", "rb": "rotana fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%2315803d%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23052e16%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%234ade80%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%234ade80%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%B1%D9%88%D8%AA%D8%A7%D9%86%D8%A7%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%234ade80%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23052e16%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3EKSA%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9%20%E2%80%A2%20%D8%B7%D8%B1%D8%A8%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "mbc-fm": {"url": "https://upload.wikimedia.org/wikipedia/commons/5/50/MBC_FM_Logo.svg", "mode": "logo", "rb": "mbc fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23be123c%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%234c0519%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23fda4af%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23fda4af%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EMBC%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23fda4af%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%234c0519%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3EKSA%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A5%D9%85%20%D8%A8%D9%8A%20%D8%B3%D9%8A%20%D8%A5%D9%81%20%D8%A5%D9%85%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "panorama-fm": {"url": "https://upload.wikimedia.org/wikipedia/commons/6/6e/Panorama_FM_Logo.svg", "mode": "logo", "rb": "panorama fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%234338ca%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%231e1b4b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23a5b4fc%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23a5b4fc%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EPanorama%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23a5b4fc%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%231e1b4b%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3EFM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A8%D8%A7%D9%86%D9%88%D8%B1%D8%A7%D9%85%D8%A7%20%D8%A5%D9%81%20%D8%A5%D9%85%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "mix-fm-ksa": {"url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230d9488%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23042f2e%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23a3e635%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23a3e635%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EMix%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23a3e635%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23042f2e%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3EKSA%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D9%83%D8%B3%20%D8%A5%D9%81%20%D8%A5%D9%85%20%E2%80%A2%20%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "mode": "photo", "rb": "mix fm", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230d9488%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23042f2e%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23a3e635%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23a3e635%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EMix%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23a3e635%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23042f2e%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3EKSA%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D9%85%D9%83%D8%B3%20%D8%A5%D9%81%20%D8%A5%D9%85%20%E2%80%A2%20%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "radio-masr": {"url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23991b1b%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%231c1917%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23f59e0b%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23f59e0b%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%20%D9%85%D8%B5%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23f59e0b%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%231c1917%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E88.7%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1%20%D9%88%D9%85%D9%86%D9%88%D8%B9%D8%A7%D8%AA%20%E2%80%A2%20%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "mode": "photo", "rb": "radio masr", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23991b1b%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%231c1917%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23f59e0b%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23f59e0b%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%20%D9%85%D8%B5%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23f59e0b%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%231c1917%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E88.7%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1%20%D9%88%D9%85%D9%86%D9%88%D8%B9%D8%A7%D8%AA%20%E2%80%A2%20%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "bbc-arabic": {"url": "https://upload.wikimedia.org/wikipedia/commons/9/93/BBC_News_Arabic_logo.png", "mode": "logo", "rb": "bbc arabic", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23b91c1c%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23450a0a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23ffffff%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EBBC%20%D8%B9%D8%B1%D8%A8%D9%8A%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23ffffff%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23450a0a%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3ENEWS%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A8%D9%8A%20%D8%A8%D9%8A%20%D8%B3%D9%8A%20%D8%B9%D8%B1%D8%A8%D9%8A%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "monte-carlo": {"url": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23be123c%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23f8fafc%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23f8fafc%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EMCD%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23f8fafc%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%230f172a%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E%D9%85%D9%88%D9%86%D8%AA%20%D9%83%D8%A7%D8%B1%D9%84%D9%88%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A7%D9%84%D8%AF%D9%88%D9%84%D9%8A%D8%A9%20%E2%80%A2%20%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1%20%D9%88%D8%AA%D8%AD%D9%84%D9%8A%D9%84%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E", "mode": "photo", "rb": "monte carlo", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23be123c%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23f8fafc%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23f8fafc%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3EMCD%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23f8fafc%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%230f172a%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E%D9%85%D9%88%D9%86%D8%AA%20%D9%83%D8%A7%D8%B1%D9%84%D9%88%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A7%D9%84%D8%AF%D9%88%D9%84%D9%8A%D8%A9%20%E2%80%A2%20%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1%20%D9%88%D8%AA%D8%AD%D9%84%D9%8A%D9%84%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "skynews-arabia": {"url": "https://upload.wikimedia.org/wikipedia/commons/1/1c/Sky_News_Arabia_2019.svg", "mode": "logo", "rb": "sky news arabia", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230284c7%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230c4a6e%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23f8fafc%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23f8fafc%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%B3%D9%83%D8%A7%D9%8A%20%D9%86%D9%8A%D9%88%D8%B2%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23f8fafc%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%230c4a6e%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A8%D8%AB%20%D8%A5%D8%AE%D8%A8%D8%A7%D8%B1%D9%8A%20%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "aljazeera-audio": {"url": "https://upload.wikimedia.org/wikipedia/commons/0/03/Al_Jazeera_Media_Network_Logo_design.png", "mode": "logo", "rb": "al jazeera", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23b45309%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23451a03%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D8%AC%D8%B2%D9%8A%D8%B1%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23fde047%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%23451a03%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A7%D9%84%D8%A8%D8%AB%20%D8%A7%D9%84%D8%B5%D9%88%D8%AA%D9%8A%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "al-arabiya-fm": {"url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Al-Arabiya_new_logo.svg", "mode": "logo", "rb": "al arabiya", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23581c87%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%231e1b4b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23e9d5ff%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23e9d5ff%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9%20FM%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23e9d5ff%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%231e1b4b%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A8%D8%AB%20%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "sawt-el-arab": {"url": "https://upload.wikimedia.org/wikipedia/commons/d/d3/ERTU_Logo.png", "mode": "logo", "rb": "البرنامج العام", "fav": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20240%20240%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231e3a8a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22240%22%20height%3D%22240%22%20rx%3D%2234%22%20fill%3D%22url%28%23g%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22195%22%20cy%3D%2245%22%20r%3D%2256%22%20fill%3D%22%23fbbf24%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2242%22%20cy%3D%22198%22%20r%3D%2246%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.08%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%22196%22%20height%3D%22196%22%20rx%3D%2224%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.45%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2230%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D8%A8%D8%B1%D9%86%D8%A7%D9%85%D8%AC%20%D8%A7%D9%84%D8%B9%D8%A7%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2244%22%20y%3D%22118%22%20width%3D%22152%22%20height%3D%2240%22%20rx%3D%2220%22%20fill%3D%22%23fbbf24%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22145%22%20text-anchor%3D%22middle%22%20fill%3D%22%230f172a%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2222%22%20font-weight%3D%22900%22%3E%D9%85%D8%B5%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22120%22%20y%3D%22190%22%20text-anchor%3D%22middle%22%20fill%3D%22%23e2e8f0%22%20font-family%3D%22Cairo%2CSegoe%20UI%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22700%22%3E%D8%A7%D9%84%D8%A5%D8%B0%D8%A7%D8%B9%D8%A9%20%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "athkar-sabah": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg", "mode": "photo", "badge": "أذكار الصباح"}, "athkar-masa": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "mode": "photo", "badge": "أذكار المساء"}, "roqiah": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/500px-Holy_Quran.jpg", "mode": "photo", "badge": "الرقية الشرعية"}, "sakeenah": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/500px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg", "mode": "photo", "badge": "آيات السكينة"}, "eid": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "mode": "photo", "badge": "تكبيرات العيد"}, "fatwa": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg", "mode": "photo", "badge": "الفتاوى العامة"}, "almukhtasar-fi-alsiyra": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg", "mode": "photo", "badge": "السيرة النبوية"}, "mukhtasartafsir": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/500px-Holy_Quran.jpg", "mode": "photo", "badge": "المختصر في التفسير"}, "tafseer": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/20/Mosque_of_Muhammad_Ali_in_Cairo.jpg/500px-Mosque_of_Muhammad_Ali_in_Cairo.jpg", "mode": "photo", "badge": "تفسير القرآن"}, "tabri": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/RegistanSquare_Samarkand.jpg/500px-RegistanSquare_Samarkand.jpg", "mode": "photo", "badge": "تفسير الطبري"}, "gareeb-quran": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/500px-Alhambra,_Granada_(7076748527).jpg", "mode": "photo", "badge": "غريب القرآن"}, "fi-zilal-alsiyra": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Quba_Mosque_Full_Picture_(2024).jpg/500px-Quba_Mosque_Full_Picture_(2024).jpg", "mode": "photo", "badge": "في ظلال السيرة"}, "alanbiya": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Dome_of_The_Rock,_Jerusalem.jpg/500px-Dome_of_The_Rock,_Jerusalem.jpg", "mode": "photo", "badge": "قصص الأنبياء"}, "shmaeel": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg", "mode": "photo", "badge": "الشمائل المحمدية"}, "riyad": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/Umayyad_Mosque_-_courtyard.JPG/500px-Umayyad_Mosque_-_courtyard.JPG", "mode": "photo", "badge": "رياض الصالحين"}, "saheh-bokharee": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/RegistanSquare_Samarkand.jpg/500px-RegistanSquare_Samarkand.jpg", "mode": "photo", "badge": "صحيح البخاري"}, "saheh-muslim": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Sultan_Ahmed_Mosque.jpg/500px-Sultan_Ahmed_Mosque.jpg", "mode": "photo", "badge": "صحيح مسلم"}, "sahabah": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/06/The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg/500px-The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg", "mode": "photo", "badge": "حياة الصحابة"}, "ramadan": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "mode": "photo", "badge": "فضل شهر رمضان"}, "alaikhtiarat-alfiqhayh-bin-baz": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "mode": "photo", "badge": "الاختيارات الفقهية"}, "mix": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "mode": "photo", "badge": "تلاوات متنوعة"}, "salma": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg", "mode": "photo", "badge": "تلاوات خاشعة"}, "tarateel": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/500px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg", "mode": "photo", "badge": "تراتيل قصيرة"}, "albaqarah": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/500px-Holy_Quran.jpg", "mode": "photo", "badge": "سورة البقرة"}, "surah-al-mulk": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg/500px-Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg", "mode": "photo", "badge": "سورة الملك"}, "abdulrahman-alsudaes": {"url": "https://upload.wikimedia.org/wikipedia/commons/8/8c/Abdul_Rahman_Al-Sudais_-_Cropped.png", "mode": "photo"}, "mishary-alafasi": {"url": "https://upload.wikimedia.org/wikipedia/commons/2/24/%D0%9C%D0%B8%D1%88%D0%B0%D1%80%D0%B8_%D0%A0%D0%B0%D1%88%D0%B8%D0%B4.jpg", "mode": "photo"}, "mohammed-siddiq-alminshawi": {"url": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Elminshwey.jpg", "mode": "photo"}, "mohammed-siddiq-alminshawi-mojawwad": {"url": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Elminshwey.jpg", "mode": "photo"}, "mahmoud-khalil-alhussary": {"url": "https://upload.wikimedia.org/wikipedia/commons/d/df/%D8%A8%D8%B7%D8%A7%D9%82%D8%A9_%D8%B4%D8%AE%D8%B5%D9%8A%D8%A9_%D9%84%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%AE%D9%84%D9%8A%D9%84_%D8%A7%D9%84%D8%AD%D8%B5%D8%B1%D9%8A.png", "mode": "photo"}, "mahmoud-khalil-alhussary-mojawwad": {"url": "https://upload.wikimedia.org/wikipedia/commons/d/df/%D8%A8%D8%B7%D8%A7%D9%82%D8%A9_%D8%B4%D8%AE%D8%B5%D9%8A%D8%A9_%D9%84%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%AE%D9%84%D9%8A%D9%84_%D8%A7%D9%84%D8%AD%D8%B5%D8%B1%D9%8A.png", "mode": "photo"}, "mahmoud-khalil-alhussary-warsh": {"url": "https://upload.wikimedia.org/wikipedia/commons/d/df/%D8%A8%D8%B7%D8%A7%D9%82%D8%A9_%D8%B4%D8%AE%D8%B5%D9%8A%D8%A9_%D9%84%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%AE%D9%84%D9%8A%D9%84_%D8%A7%D9%84%D8%AD%D8%B5%D8%B1%D9%8A.png", "mode": "photo"}, "abdulbasit-abdulsamad": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ee/Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg/500px-Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg", "mode": "photo"}, "abdulbasit-abdulsamad-mojawwad": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ee/Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg/500px-Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg", "mode": "photo"}, "abdulbasit-abdulsamad-warsh": {"url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ee/Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg/500px-Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg", "mode": "photo"}};
+  const RECITER_POOL = ["https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/500px-Holy_Quran.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Dome_of_The_Rock,_Jerusalem.jpg/500px-Dome_of_The_Rock,_Jerusalem.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg/500px-Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Quba_Mosque_Full_Picture_(2024).jpg/500px-Quba_Mosque_Full_Picture_(2024).jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/2/20/Mosque_of_Muhammad_Ali_in_Cairo.jpg/500px-Mosque_of_Muhammad_Ali_in_Cairo.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1e/Sultan_Ahmed_Mosque.jpg/500px-Sultan_Ahmed_Mosque.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/500px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/Umayyad_Mosque_-_courtyard.JPG/500px-Umayyad_Mosque_-_courtyard.JPG", "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/500px-Alhambra,_Granada_(7076748527).jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/0/06/The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg/500px-The_Open_Area_of_Hassan_II_Mosque_-_Casablanca_Morocco.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/RegistanSquare_Samarkand.jpg/500px-RegistanSquare_Samarkand.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0b/Great_Mosque_of_Kairouan_mihrab_view.jpg/500px-Great_Mosque_of_Kairouan_mihrab_view.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Mosque_Cordoba.jpg/500px-Mosque_Cordoba.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/King_Faisal_Mosque.jpg/500px-King_Faisal_Mosque.jpg"];
+  const RECITER_WIKI = {"mishary-alafasi": "مشاري راشد العفاسي", "maher": "ماهر المعيقلي", "saad-alghamdi": "سعد الغامدي", "saud-alshuraim": "سعود الشريم", "abdulrahman-alsudaes": "عبد الرحمن السديس", "yasser-aldosari": "ياسر الدوسري", "nasser-alqatami": "ناصر القطامي", "idrees-abkr": "إدريس أبكر", "ahmad-alajmy": "أحمد بن علي العجمي", "shaik-abu-bakr-al-shatri": "أبو بكر الشاطري", "bandar-balilah": "بندر بليلة", "khalid-aljileel": "خالد الجليل", "fares-abbad": "فارس عباد", "omar-alqazabri": "عمر القزابري", "ali-alhuthaifi": "علي بن عبد الرحمن الحذيفي", "ali-alhuthaifi-qalon": "علي بن عبد الرحمن الحذيفي", "ali-jaber": "علي جابر", "mohammed-ayyub": "محمد أيوب", "ayyoub2": "محمد أيوب", "mohammed-jibreel": "محمد جبريل", "mohammad-altablaway": "محمد محمود الطبلاوي", "mohammed-siddiq-alminshawi": "محمد صديق المنشاوي", "mohammed-siddiq-alminshawi-mojawwad": "محمد صديق المنشاوي", "mahmoud-khalil-alhussary": "محمود خليل الحصري", "mahmoud-khalil-alhussary-mojawwad": "محمود خليل الحصري", "mahmoud-khalil-alhussary-warsh": "محمود خليل الحصري", "mahmoud-ali--albanna": "محمود علي البنا", "mahmoud-ali--albanna-mojawwad": "محمود علي البنا", "abdulbasit-abdulsamad": "عبد الباسط عبد الصمد", "abdulbasit-abdulsamad-mojawwad": "عبد الباسط عبد الصمد", "abdulbasit-abdulsamad-warsh": "عبد الباسط عبد الصمد", "mustafa-ismail": "مصطفى إسماعيل", "ahmad-nauina": "أحمد نعينع", "mohammed-allohaidan": "محمد اللحيدان", "adel-alkhalbany": "عادل الكلباني", "salah-albudair": "صلاح البدير", "abdulmohsen-alqasim": "عبد المحسن القاسم", "abdullah-aljohany": "عبد الله عواد الجهني", "abdullah-basfer": "عبد الله بصفر", "abdulrasheed-soufi-khalaf": "عبد الرشيد صوفي", "abdulrasheed-soufi-assosi": "عبد الرشيد صوفي", "aloyoon-alkoshi": "العيون الكوشي", "alzain-mohammad-ahmad": "الزين محمد أحمد", "nourin-siddig": "نورين محمد صديق", "hazza": "هزاع البلوشي", "slaah-bukhatir": "صلاح بو خاطر", "tawfeeq-assayegh": "توفيق الصايغ", "ibrahim-alakdar": "إبراهيم الأخضر", "shaban-alsayyad": "شعبان الصياد", "kamel-albahtimi": "كامل يوسف البهتيمي", "alsayed-saeed": "السيد سعيد", "alsayed-metwally": "السيد متولي عبد العال", "taha-alnomani": "طه النعماني", "abdelnasser-harak": "عبد الناصر حرك"};
+  const QURAN_PHOTO = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/500px-Holy_Quran.jpg";
+
+  let artCache = {};
+  try { artCache = JSON.parse(localStorage.getItem(ART_CACHE_KEY) || '{}') || {}; } catch {}
+
+  function saveArtCache() {
+    try { localStorage.setItem(ART_CACHE_KEY, JSON.stringify(artCache)); } catch {}
+  }
+
+  function strHash(s) {
+    let h = 0;
+    const str = String(s || '');
+    for (let i = 0; i < str.length; i++) h = ((h << 5) - h) + str.charCodeAt(i);
+    return Math.abs(h);
+  }
+
+  function getTranslationBadge(name) {
+    const flags = [
+      [/الأسبانية|الإسبانية/, '🇪🇸 الإسبانية'], [/الألبانية/, '🇦🇱 الألبانية'], [/الألمانية/, '🇩🇪 الألمانية'],
+      [/الأمازيغية/, 'ⵣ الأمازيغية'], [/الإنجليزية/, '🇬🇧 الإنجليزية'], [/الأوردية|الأردية/, '🇵🇰 الأوردية'],
+      [/البرتغالية/, '🇵🇹 البرتغالية'], [/البوسنية/, '🇧🇦 البوسنية'], [/التركية/, '🇹🇷 التركية'],
+      [/الروسية/, '🇷🇺 الروسية'], [/الصينية/, '🇨🇳 الصينية'], [/الفارسية/, '🇮🇷 الفارسية'],
+      [/الفرنسية/, '🇫🇷 الفرنسية'], [/الكردية/, '☀️ الكردية'], [/الكورية/, '🇰🇷 الكورية'],
+      [/المجرية/, '🇭🇺 المجرية'], [/الهوسا/, '🇳🇬 الهوسا'], [/اليونانية/, '🇬🇷 اليونانية']
+    ];
+    for (const [rx, lbl] of flags) if (rx.test(name)) return lbl;
+    return '🌍 ترجمة معاني القرآن';
+  }
+
+  function cleanReciterTitle(name) {
+    return String(name || '')
+      .replace(/\(.*?\)/g, '')
+      .replace(/شيخ\s+|القارئ\s+|-\s*قراءة\s*مميزة/g, '')
+      .trim();
+  }
+
+  // Resolve immediate artwork (sync) + whether async live upgrade should be queued
+  function resolveStationArtwork(st) {
+    if (!st) return { url: QURAN_PHOTO, mode: 'photo', badge: '' };
+    const id = st.id || '';
+    const name = st.name || '';
+    const group = st.group || '';
+
+    // 1. Station already has an explicit real favicon/image (e.g. Directory station)
+    const ownUrl = (st.favicon || st.image || '').trim();
+    if (ownUrl.startsWith('https://') || ownUrl.startsWith('http://')) {
+      return { url: ownUrl, mode: 'logo', badge: '' };
+    }
+
+    // 2. Cached real logo / portrait discovered previously
+    const cached = artCache[id];
+    if (cached && cached.url && cached.url !== 'NONE') {
+      return cached;
+    }
+
+    // 3. Direct curated official logo / landmark photo
+    const direct = DIRECT_MAP[id];
+    if (direct) {
+      return {
+        url: direct.url,
+        mode: direct.mode || 'photo',
+        badge: direct.badge || '',
+        needsRb: !!direct.rb && !cached,
+        rbQuery: direct.rb || '',
+        favFallback: direct.fav || ''
+      };
+    }
+
+    // 4. Quran Translations -> Real Holy Quran manuscript photo + Language flag badge
+    if (id.startsWith('translation-') || group.includes('ترجمات')) {
+      return { url: QURAN_PHOTO, mode: 'photo', badge: getTranslationBadge(name) };
+    }
+
+    // 5. Reciters & Dawlat al-Tilawa -> Instant curated Mosque/Quran photo + queue real portrait lookup (Wikipedia + iTunes)
+    const fallbackPhoto = RECITER_POOL[strHash(id || name) % RECITER_POOL.length];
+    const cleanName = RECITER_WIKI[id] || cleanReciterTitle(name);
+    const isReciter = !!st.surahs || group.includes('القرّاء') || name.includes('دولة التلاوة');
+    return {
+      url: fallbackPhoto,
+      mode: 'photo',
+      badge: cleanName.slice(0, 20),
+      needsPortrait: isReciter && !cached,
+      wikiTitle: cleanName,
+      needsRb: !isReciter && !cached && Boolean(st.searchHint || name),
+      rbQuery: st.searchHint || name
+    };
+  }
+
+  // Live Multi-Source Async Art Fetcher (RadioBrowser for FM logos + Arabic Wikipedia & iTunes for Reciters)
+  const fetchQueue = [];
+  const queuedIds = new Set();
+  let queueRunning = false;
+
+  function enqueueArtFetch(job) {
+    if (!job || !job.id || queuedIds.has(job.id) || artCache[job.id]) return;
+    queuedIds.add(job.id);
+    fetchQueue.push(job);
+    pumpArtQueue();
+  }
+
+  async function fetchRadioBrowserLogo(query) {
+    try {
+      const u = `https://de1.api.radio-browser.info/json/stations/byname/${encodeURIComponent(query)}?limit=6&hidebroken=true&order=votes&reverse=true`;
+      const r = await fetch(u);
+      if (!r.ok) return '';
+      const arr = await r.json();
+      if (!Array.isArray(arr)) return '';
+      const hit = arr.find(x => x && x.favicon && /^https:\/\//.test(x.favicon) && !/\.ico($|\?)/i.test(x.favicon))
+               || arr.find(x => x && x.favicon && /^https:\/\//.test(x.favicon));
+      return hit ? hit.favicon : '';
+    } catch { return ''; }
+  }
+
+  async function fetchWikiPortrait(title) {
+    if (!title || title.length < 3) return '';
+    try {
+      const u = `https://ar.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+      const r = await fetch(u);
+      if (!r.ok) return '';
+      const j = await r.json();
+      const src = (j && j.thumbnail && j.thumbnail.source) || (j && j.originalimage && j.originalimage.source) || '';
+      if (src && !/Flag_of_|Map_of_|Commons-logo|Question_book|No_image/i.test(src)) return src;
+    } catch {}
+    return '';
+  }
+
+  async function fetchItunesArt(term) {
+    if (!term || term.length < 3) return '';
+    try {
+      const u = `https://itunes.apple.com/search?limit=1&media=music&term=${encodeURIComponent(term + ' quran')}`;
+      const r = await fetch(u);
+      if (!r.ok) return '';
+      const j = await r.json();
+      const art = j && j.results && j.results[0] && j.results[0].artworkUrl100;
+      return art ? art.replace('100x100', '300x300') : '';
+    } catch { return ''; }
+  }
+
+  function testImageLoads(url) {
+    return new Promise((resolve) => {
+      if (!url) { resolve(false); return; }
+      const im = new Image();
+      let done = false;
+      const fin = (ok) => { if (!done) { done = true; resolve(ok); } };
+      im.onload = () => fin(im.naturalWidth >= 48 && im.naturalHeight >= 48);
+      im.onerror = () => fin(false);
+      setTimeout(() => fin(false), 4500);
+      im.referrerPolicy = 'no-referrer';
+      im.src = url;
+    });
+  }
+
+  async function pumpArtQueue() {
+    if (queueRunning) return;
+    queueRunning = true;
+    while (fetchQueue.length) {
+      const job = fetchQueue.shift();
+      let foundUrl = '';
+      let mode = 'photo';
+
+      if (job.type === 'rb') {
+        const rbUrl = await fetchRadioBrowserLogo(job.query);
+        if (rbUrl && await testImageLoads(rbUrl)) {
+          foundUrl = rbUrl;
+          mode = 'logo';
+        }
+      } else if (job.type === 'portrait') {
+        const wUrl = await fetchWikiPortrait(job.query);
+        if (wUrl && await testImageLoads(wUrl)) {
+          foundUrl = wUrl;
+          mode = 'photo';
+        } else {
+          const itUrl = await fetchItunesArt(job.query);
+          if (itUrl && await testImageLoads(itUrl)) {
+            foundUrl = itUrl;
+            mode = 'photo';
+          }
+        }
+      }
+
+      if (foundUrl) {
+        artCache[job.id] = { url: foundUrl, mode, badge: '' };
+        saveArtCache();
+        applyLiveArtToDomById(job.id, artCache[job.id]);
+      } else {
+        artCache[job.id] = { url: 'NONE', mode: 'photo' };
+        saveArtCache();
+      }
+      await new Promise(res => setTimeout(res, 110));
+    }
+    queueRunning = false;
+  }
+
+  function mountArtIntoBox(box, art, fallbackPhoto, stationName) {
+    if (!box) return;
+    const fb = box.querySelector('.v11-cover-art-fallback');
+    let img = box.querySelector('img.v134-real-art');
+    if (!img) {
+      img = document.createElement('img');
+      img.className = 'v134-real-art';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.alt = stationName || '';
+      box.appendChild(img);
+    }
+    img.classList.toggle('is-logo', art.mode === 'logo');
+    img.onerror = () => {
+      if (art.favFallback && img.src !== art.favFallback) {
+        img.src = art.favFallback;
+        return;
+      }
+      if (fallbackPhoto && img.src !== fallbackPhoto) {
+        img.classList.remove('is-logo');
+        img.src = fallbackPhoto;
+        return;
+      }
+      img.style.display = 'none';
+      if (fb) fb.style.display = 'flex';
+    };
+    img.style.display = 'block';
+    img.src = art.url;
+    if (fb) fb.style.display = 'none';
+
+    // Subtle readable badge only for photographic thematic/fallback tiles (never clutter official logos or real portraits!)
+    let bdg = box.querySelector('.v134-photo-overlay-badge');
+    if (art.badge && art.mode === 'photo') {
+      if (!bdg) {
+        bdg = document.createElement('span');
+        bdg.className = 'v134-photo-overlay-badge';
+        box.appendChild(bdg);
+      }
+      bdg.textContent = art.badge;
+      bdg.style.display = 'block';
+    } else if (bdg) {
+      bdg.style.display = 'none';
+    }
+  }
+
+  function applyLiveArtToDomById(stId, art) {
+    document.querySelectorAll('#stationsContainer .station-card').forEach(card => {
+      if (card.dataset.stationId !== stId) return;
+      const box = card.querySelector('.v11-cover-box, .station-avatar');
+      const fallbackPhoto = RECITER_POOL[strHash(stId) % RECITER_POOL.length];
+      mountArtIntoBox(box, art, fallbackPhoto, '');
+    });
+    document.querySelectorAll('.v10-dawlat-card').forEach(dCard => {
+      if (dCard.dataset.v134ArtId !== stId) return;
+      const icoEl = dCard.querySelector('.v10-dawlat-icon, .v10-dawlat-badge');
+      if (icoEl && art && art.url) {
+        icoEl.innerHTML = `<img src="${art.url}" alt="" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" />`;
+      }
+    });
+    if (state && state.currentStation && state.currentStation.id === stId) {
+      syncActivePlayerArtwork(state.currentStation);
+    }
+  }
+
+  window.v134SyncActiveArt = syncActivePlayerArtwork;
+  function syncActivePlayerArtwork(st) {
+    if (!st) return;
+    const art = resolveStationArtwork(st);
+    const fbPhoto = RECITER_POOL[strHash(st.id || st.name) % RECITER_POOL.length];
+
+    const renderTargetImg = (el, cls) => {
+      if (!el) return;
+      el.innerHTML = '';
+      const im = document.createElement('img');
+      im.className = cls + (art.mode === 'logo' ? ' is-logo' : '');
+      im.referrerPolicy = 'no-referrer';
+      im.alt = st.name || '';
+      im.onerror = () => {
+        if (im.src !== fbPhoto) { im.classList.remove('is-logo'); im.src = fbPhoto; }
+      };
+      im.src = art.url;
+      el.appendChild(im);
+    };
+
+    renderTargetImg(document.getElementById('playerArt'), 'v134-player-img');
+    renderTargetImg(document.getElementById('npDiscArt'), 'v134-player-img');
+    const heroEmb = document.querySelector('#homePanel .v13-hero-emblem');
+    if (heroEmb) renderTargetImg(heroEmb, 'v134-hero-art-img');
+  }
+
+  // Main Enhancer for ALL station cards, few-item shelves & Dawlat cards
+  window.v134EnhanceAllStationArt = function v134EnhanceAllStationArt() {
+    const allStations = (typeof getAllLocalStations === 'function') ? getAllLocalStations() : [];
+    const byId = new Map(allStations.map(s => [s.id, s]));
+
+    // 1. Mark shelves with 2-3 stations (like Quran Radio) for balanced wide layout
+    document.querySelectorAll('#stationsContainer .group-block .stations-grid').forEach(grid => {
+      const count = grid.querySelectorAll('.station-card').length;
+      grid.classList.toggle('v134-few-shelf', count > 0 && count <= 3);
+    });
+
+    // 2. Apply real logos & photographic covers to EVERY station card
+    document.querySelectorAll('#stationsContainer .station-card').forEach(card => {
+      const sid = card.dataset.stationId || '';
+      const titleEl = card.querySelector('.station-title, .station-name');
+      const stName = titleEl ? titleEl.textContent.trim() : '';
+      const st = byId.get(sid) || (state && state.directoryStations && state.directoryStations.find(x => x.id === sid)) || { id: sid, name: stName };
+      const box = card.querySelector('.v11-cover-box, .station-avatar');
+      if (!box) return;
+
+      const art = resolveStationArtwork(st);
+      const fbPhoto = RECITER_POOL[strHash(sid || stName) % RECITER_POOL.length];
+      mountArtIntoBox(box, art, fbPhoto, stName);
+
+      if (art.needsRb && art.rbQuery) {
+        enqueueArtFetch({ id: sid, type: 'rb', query: art.rbQuery });
+      } else if (art.needsPortrait && art.wikiTitle) {
+        enqueueArtFetch({ id: sid, type: 'portrait', query: art.wikiTitle });
+      }
+    });
+
+    // 3. Apply real portraits to Dawlat al-Tilawa cards
+    document.querySelectorAll('.v10-dawlat-card').forEach(dCard => {
+      const titleEl = dCard.querySelector('.v10-dawlat-title, h4, h3, strong');
+      const icoEl = dCard.querySelector('.v10-dawlat-icon, .v10-dawlat-badge');
+      if (!titleEl || !icoEl) return;
+      const nm = cleanReciterTitle(titleEl.textContent.trim());
+      const cid = 'dawlat_' + strHash(nm);
+      dCard.dataset.v134ArtId = cid;
+      const cached = artCache[cid];
+      const photoUrl = (cached && cached.url && cached.url !== 'NONE') ? cached.url : RECITER_POOL[strHash(nm) % RECITER_POOL.length];
+      icoEl.innerHTML = `<img src="${photoUrl}" alt="" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" />`;
+      if (!cached) {
+        enqueueArtFetch({ id: cid, type: 'portrait', query: nm });
+      }
+    });
+  };
+
+  function bootV134() {
+    // Wrap renderStations so real artwork + balanced shelves run every render
+    if (typeof window.renderStations === 'function') {
+      const prevRS = window.renderStations;
+      window.renderStations = function() {
+        prevRS();
+        setTimeout(() => window.v134EnhanceAllStationArt(), 25);
+      };
+      renderStations = window.renderStations;
+    }
+
+    // Sync real artwork into Player Bar, Now Playing Disc & Home Hero when playing
+    if (typeof window.playStation === 'function') {
+      const prevPS = window.playStation;
+      window.playStation = function(st) {
+        prevPS(st);
+        setTimeout(() => syncActivePlayerArtwork(st), 40);
+      };
+      playStation = window.playStation;
+    }
+    if (typeof window.playSurah === 'function') {
+      const prevSur = window.playSurah;
+      window.playSurah = function(st, num) {
+        prevSur(st, num);
+        setTimeout(() => syncActivePlayerArtwork(st), 40);
+      };
+      playSurah = window.playSurah;
+    }
+    if (typeof window.v8RenderHomeView === 'function') {
+      const prevH = window.v8RenderHomeView;
+      window.v8RenderHomeView = function() {
+        prevH();
+        if (state && state.currentStation) syncActivePlayerArtwork(state.currentStation);
+      };
+    }
+
+    if (typeof window.v10RenderDawlatView === 'function') {
+      const prevDW = window.v10RenderDawlatView;
+      window.v10RenderDawlatView = function() {
+        prevDW();
+        setTimeout(() => window.v134EnhanceAllStationArt(), 30);
+      };
+    }
+
+    // Initial run
+    setTimeout(() => {
+      window.v134EnhanceAllStationArt();
+      if (state && state.currentStation) syncActivePlayerArtwork(state.currentStation);
+    }, 180);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV134, 150));
+  else setTimeout(bootV134, 150);
+})();
+
+
+/* ===== MODULE: v13.5-city-search-smart-gps-desk-car-identity-sync.js ===== */
+(function initV135Suite() {
+  const GULF_UMM_ALQURA_CC = new Set(['SA', 'KW', 'QA', 'BH', 'OM', 'AE', 'YE']);
+
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    const R = 6371;
+    const toR = d => d * Math.PI / 180;
+    const dLat = toR(lat2 - lat1), dLng = toR(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toR(lat1)) * Math.cos(toR(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function syncCustomGeoOptionInSelect() {
+    const grp = document.getElementById('v135CustomOptGroup');
+    const opt = document.getElementById('v135CustomGeoOpt');
+    const sel = document.getElementById('citySelect');
+    const cg = state && state.prayerCfg && state.prayerCfg.customGeo;
+    if (cg && cg.label && grp && opt) {
+      grp.style.display = '';
+      opt.textContent = `📍 ${cg.label}`;
+      if (sel && state.prayerCfg.cityVal === 'CUSTOM_GEO') sel.value = 'CUSTOM_GEO';
+    }
+    const gpsOpt = document.querySelector('#citySelect option[value="GPS"]');
+    if (gpsOpt && state && state.prayerCfg && state.prayerCfg.gpsCityName) {
+      gpsOpt.textContent = `📍 ${state.prayerCfg.gpsCityName}`;
+    }
+  }
+
+  function refreshAllCityDisplays(label) {
+    if (!label) return;
+    const sl = document.getElementById('v13SideCityLabel'); if (sl) sl.textContent = label;
+    const wc = document.getElementById('v131WeatherCityTitle'); if (wc) wc.textContent = label;
+    const topC = document.getElementById('v8TopCityName'); if (topC) topC.textContent = label;
+    const slimC = document.getElementById('v8SlimCityTag'); if (slimC) slimC.textContent = '📍 ' + label;
+    syncCustomGeoOptionInSelect();
+  }
+
+  async function refreshWeatherForCoords(lat, lng, cityLabel) {
+    try {
+      const wr = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code,is_day&timezone=auto`);
+      if (!wr.ok) return;
+      const wj = await wr.json();
+      const cur = wj && wj.current;
+      if (!cur) return;
+      const c = Number(cur.weather_code);
+      const isDay = cur.is_day === 1;
+      let ico = isDay ? '🌤️' : '🌙', desc = isDay ? 'طقس معتدل' : 'ليل هادئ';
+      if (c === 0) { ico = isDay ? '☀️' : '🌙'; desc = isDay ? 'سماء صافية' : 'سماء صافية ليلاً'; }
+      else if ([1, 2].includes(c)) { ico = isDay ? '⛅' : '☁️'; desc = isDay ? 'غائم جزئياً' : 'غائم جزئياً ليلاً'; }
+      else if (c === 3) { ico = '☁️'; desc = 'غائم'; }
+      else if ([45, 48].includes(c)) { ico = '🌫️'; desc = 'ضباب'; }
+      else if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(c)) { ico = '🌧️'; desc = 'أمطار'; }
+      else if ([95, 96, 99].includes(c)) { ico = '⛈️'; desc = 'عاصفة رعدية'; }
+
+      const tempR = Math.round(cur.temperature_2m);
+      try {
+        localStorage.setItem('younis_v131_weather_cache', JSON.stringify({ temp: cur.temperature_2m, desc, ico, lat, lng, ts: Date.now() }));
+      } catch {}
+      const pill = document.getElementById('v131WeatherPill');
+      if (pill) pill.innerHTML = `<span>${ico}</span><span class="v131-weather-temp">${tempR}°</span><span class="v131-weather-desc">${escapeHtml(desc)}</span>`;
+      const big = document.getElementById('v131WeatherTempBig');
+      if (big) big.textContent = `${tempR}°C`;
+      const df = document.getElementById('v131WeatherDescFull');
+      if (df) df.textContent = `${desc} • Open-Meteo`;
+      const zp = document.getElementById('v135ZenWeatherPill');
+      if (zp) {
+        zp.textContent = `${ico} ${tempR}° ${desc}`;
+        zp.style.display = 'inline-flex';
+      }
+      if (cityLabel) refreshAllCityDisplays(cityLabel);
+    } catch {}
+  }
+
+  // Enhanced Arabic Reverse Geocoding (BigDataCloud Arabic + Nominatim Arabic fallback)
+  window.v135SyncGpsCityAndWeather = async function v135SyncGpsCityAndWeather(lat, lng) {
+    let label = '';
+    try {
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=ar`);
+      if (r.ok) {
+        const d = await r.json();
+        const city = d.city || d.locality || '';
+        const reg = d.principalSubdivision && d.principalSubdivision !== city ? d.principalSubdivision : '';
+        if (city) label = reg ? `${city}، ${reg}` : city;
+        else if (reg) label = reg;
+      }
+    } catch {}
+    if (!label) {
+      try {
+        const r2 = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=ar`);
+        if (r2.ok) {
+          const d2 = await r2.json();
+          const a = (d2 && d2.address) || {};
+          const city = a.city || a.town || a.village || a.county || a.state || '';
+          const reg = a.state && a.state !== city ? a.state : '';
+          if (city) label = reg ? `${city}، ${reg}` : city;
+        }
+      } catch {}
+    }
+    if (label && state && state.prayerCfg) {
+      state.prayerCfg.gpsCityName = label;
+      if (typeof saveJSON === 'function' && typeof STORAGE_KEYS !== 'undefined') {
+        saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
+      }
+      refreshAllCityDisplays(label);
+    }
+    await refreshWeatherForCoords(lat, lng, label);
+  };
+
+  // --------------------------------------------------------------------------
+  // 1. GLOBAL CITY / GOVERNORATE SEARCH INSIDE PRAYER SETTINGS
+  // --------------------------------------------------------------------------
+  function wireCitySearch() {
+    const inp = document.getElementById('v135CitySearchInput');
+    const btn = document.getElementById('v135CitySearchBtn');
+    const out = document.getElementById('v135CitySearchResults');
+    const noteEl = document.getElementById('v135GpsStatusNote');
+    if (!inp || !btn || !out || inp.dataset.v135Wired) return;
+    inp.dataset.v135Wired = '1';
+
+    const runSearch = async () => {
+      const q = (inp.value || '').trim();
+      if (q.length < 2) {
+        out.style.display = 'none';
+        return;
+      }
+      out.style.display = 'flex';
+      out.innerHTML = '<div style="font-size:12px;color:var(--v13-muted);padding:6px;">⏳ جاري البحث عن المدينة...</div>';
+      try {
+        let res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=ar&format=json`);
+        let j = res.ok ? await res.json() : null;
+        let list = (j && Array.isArray(j.results)) ? j.results : [];
+        if (!list.length) {
+          const rEn = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en&format=json`);
+          const jEn = rEn.ok ? await rEn.json() : null;
+          list = (jEn && Array.isArray(jEn.results)) ? jEn.results : [];
+        }
+        if (!list.length) {
+          out.innerHTML = '<div style="font-size:12px;color:var(--v13-muted);padding:6px;">لم يتم العثور على نتائج — جرّب كتابة الاسم بشكل أبسط أو بالإنجليزية.</div>';
+          return;
+        }
+        out.innerHTML = list.map((it, idx) => {
+          const sub = [it.admin1, it.country].filter(Boolean).join(' • ');
+          const mTag = GULF_UMM_ALQURA_CC.has(it.country_code) ? 'أم القرى' : (it.country_code === 'EG' ? 'مصر' : 'أم القرى');
+          return `
+            <button type="button" class="v135-city-hit" data-cidx="${idx}">
+              <div>
+                <div class="v135-city-hit-name">📍 ${escapeHtml(it.name)}</div>
+                <div class="v135-city-hit-sub">${escapeHtml(sub)}</div>
+              </div>
+              <span class="pill" style="font-size:10.5px;">${mTag}</span>
+            </button>
+          `;
+        }).join('');
+
+        out.querySelectorAll('[data-cidx]').forEach(el => {
+          el.onclick = () => {
+            const it = list[parseInt(el.getAttribute('data-cidx'), 10)];
+            if (!it) return;
+            const cc = String(it.country_code || '').toUpperCase();
+            const method = cc === 'EG' ? '5' : '4';
+            const label = it.admin1 && it.admin1 !== it.name ? `${it.name}، ${it.admin1}` : it.name;
+            state.prayerCfg.customGeo = {
+              lat: Number(Number(it.latitude).toFixed(4)),
+              lng: Number(Number(it.longitude).toFixed(4)),
+              label,
+              countryCode: cc,
+              method
+            };
+            state.prayerCfg.cityVal = 'CUSTOM_GEO';
+            if (typeof saveJSON === 'function' && typeof STORAGE_KEYS !== 'undefined') {
+              saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
+            }
+            syncCustomGeoOptionInSelect();
+            refreshAllCityDisplays(label);
+            if (typeof loadPrayerTimes === 'function') loadPrayerTimes();
+            refreshWeatherForCoords(state.prayerCfg.customGeo.lat, state.prayerCfg.customGeo.lng, label);
+            out.style.display = 'none';
+            inp.value = '';
+            if (noteEl) {
+              noteEl.style.display = 'block';
+              noteEl.className = 'v135-gps-note';
+              noteEl.textContent = `✅ تم اعتماد "${label}" (${method === '5' ? 'الهيئة المصرية' : 'تقويم أم القرى'}) وتحديث المواقيت والطقس.`;
+            }
+            if (typeof showToast === 'function') showToast(`تم ضبط المواقيت والطقس على ${label} 📍`);
+          };
+        });
+      } catch {
+        out.innerHTML = '<div style="font-size:12px;color:var(--v13-muted);padding:6px;">تأكد من الاتصال بالإنترنت للبحث عن المدن.</div>';
+      }
+    };
+
+    btn.onclick = runSearch;
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. SILENT AUTO-GPS REFRESH ON TRAVEL (ONLY IF PERMISSION ALREADY GRANTED)
+  // --------------------------------------------------------------------------
+  async function silentAutoRefreshGpsIfMoved() {
+    if (!state || !state.prayerCfg || state.prayerCfg.cityVal !== 'GPS') return;
+    if (!navigator.geolocation) return;
+    let granted = false;
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        const perm = await navigator.permissions.query({ name: 'geolocation' });
+        granted = (perm && perm.state === 'granted');
+      }
+    } catch {}
+    if (!granted) return;
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nLat = Number(pos.coords.latitude.toFixed(4));
+        const nLng = Number(pos.coords.longitude.toFixed(4));
+        const old = state.prayerCfg.gpsCoords;
+        const dist = old ? haversineKm(old.lat, old.lng, nLat, nLng) : 999;
+        if (dist >= 10 || !state.prayerCfg.gpsCityName) {
+          state.prayerCfg.gpsCoords = { lat: nLat, lng: nLng };
+          if (typeof saveJSON === 'function' && typeof STORAGE_KEYS !== 'undefined') {
+            saveJSON(STORAGE_KEYS.PRAYER_CFG, state.prayerCfg);
+          }
+          if (typeof loadPrayerTimes === 'function') loadPrayerTimes();
+          window.v135SyncGpsCityAndWeather(nLat, nLng);
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. DESK MODE & CAR MODE: THEME STUDIO LAUNCHERS, WEATHER & REAL STATION ART
+  // --------------------------------------------------------------------------
+  function syncDeskAndCarArtworkAndWeather() {
+    // Sync Weather pill inside Desk Mode from cache
+    try {
+      const cached = JSON.parse(localStorage.getItem('younis_v131_weather_cache') || 'null');
+      const zp = document.getElementById('v135ZenWeatherPill');
+      if (cached && zp) {
+        zp.textContent = `${cached.ico || '🌤️'} ${Math.round(cached.temp)}° ${cached.desc || ''}`;
+        zp.style.display = 'inline-flex';
+      }
+    } catch {}
+
+    // Sync real station artwork from #playerArt into Desk Mode & Car Mode logos!
+    const pImg = document.querySelector('#playerArt img');
+    const src = pImg && pImg.getAttribute('src');
+    const isLogo = pImg && pImg.classList.contains('is-logo');
+    if (src) {
+      const zLogo = document.querySelector('#zenOverlay .zen-media-logo');
+      if (zLogo) {
+        zLogo.src = src;
+        zLogo.classList.toggle('is-logo', !!isLogo);
+      }
+      const cLogo = document.querySelector('#carOverlay .car-hero-logo');
+      if (cLogo) {
+        cLogo.src = src;
+        cLogo.classList.toggle('is-logo', !!isLogo);
+      }
+    }
+  }
+
+  function wireDeskAndCarEnhancements() {
+    const syncCockpitBodyClass = () => {
+      const zOpen = !!document.getElementById('zenOverlay')?.classList.contains('open');
+      const cOpen = !!document.getElementById('carOverlay')?.classList.contains('open');
+      document.body.classList.toggle('v135-cockpit-open', zOpen || cOpen);
+      if (zOpen || cOpen) syncDeskAndCarArtworkAndWeather();
+    };
+    ['zenOverlay', 'carOverlay'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && !el.dataset.v135Obs) {
+        el.dataset.v135Obs = '1';
+        new MutationObserver(syncCockpitBodyClass).observe(el, { attributes: true, attributeFilter: ['class'] });
+      }
+    });
+    syncCockpitBodyClass();
+    const zt = document.getElementById('v135ZenThemeBtn');
+    const ct = document.getElementById('v135CarThemeBtn');
+    const openStudio = () => document.getElementById('openThemeStudioBtn')?.click();
+    if (zt) zt.onclick = openStudio;
+    if (ct) ct.onclick = openStudio;
+
+    // Hook Desk/Car open triggers to refresh art & weather immediately
+    ['openZenBtn', 'npZenBtn', 'openCarBtn', 'npCarBtn'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', () => setTimeout(syncDeskAndCarArtworkAndWeather, 90));
+    });
+
+    // Hook v134SyncActiveArt so Desk & Car logos stay synced whenever station changes
+    if (typeof window.v134SyncActiveArt === 'function') {
+      const prevArt = window.v134SyncActiveArt;
+      window.v134SyncActiveArt = function(st) {
+        prevArt(st);
+        setTimeout(syncDeskAndCarArtworkAndWeather, 30);
+      };
+    }
+  }
+
+  function bootV135() {
+    // Extend v8GetActiveCityName to return CUSTOM_GEO searched city name cleanly!
+    if (typeof window.v8GetActiveCityName === 'function') {
+      const origName = window.v8GetActiveCityName;
+      window.v8GetActiveCityName = function() {
+        if (state && state.prayerCfg && state.prayerCfg.cityVal === 'CUSTOM_GEO' && state.prayerCfg.customGeo && state.prayerCfg.customGeo.label) {
+          return state.prayerCfg.customGeo.label;
+        }
+        return origName();
+      };
+    }
+
+    syncCustomGeoOptionInSelect();
+    wireCitySearch();
+    wireDeskAndCarEnhancements();
+    setTimeout(syncDeskAndCarArtworkAndWeather, 260);
+    setTimeout(silentAutoRefreshGpsIfMoved, 1200);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV135, 180));
+  else setTimeout(bootV135, 180);
+})();
+
+
+/* ===== MODULE: v13.6-unified-weather-location-sync-everywhere.js ===== */
+(function initV136UnifiedWeather() {
+  const CACHE_KEY = 'younis_v136_unified_weather_v1';
+
+  function getUnifiedActiveLocation() {
+    const cfg = (state && state.prayerCfg) || {};
+    if (cfg.cityVal === 'CUSTOM_GEO' && cfg.customGeo) {
+      return {
+        lat: Number(cfg.customGeo.lat),
+        lng: Number(cfg.customGeo.lng),
+        label: cfg.customGeo.label || 'مدينتي'
+      };
+    }
+    if (cfg.cityVal === 'GPS' && cfg.gpsCoords) {
+      return {
+        lat: Number(cfg.gpsCoords.lat),
+        lng: Number(cfg.gpsCoords.lng),
+        label: cfg.gpsCityName || 'موقعي الحالي'
+      };
+    }
+    if (typeof CITY_COORDS !== 'undefined' && CITY_COORDS[cfg.cityVal]) {
+      const c = CITY_COORDS[cfg.cityVal];
+      return { lat: Number(c.lat), lng: Number(c.lng), label: c.label || 'أبها' };
+    }
+    const fallbackLabel = (typeof window.v8GetActiveCityName === 'function') ? window.v8GetActiveCityName() : 'أبها';
+    return { lat: 18.2164, lng: 42.5053, label: fallbackLabel };
+  }
+
+  function decodeWmoAr(code, isDay) {
+    const c = Number(code);
+    if (c === 0) return { desc: isDay ? 'سماء صافية' : 'سماء صافية ليلاً', ico: isDay ? '☀️' : '🌙' };
+    if ([1, 2].includes(c)) return { desc: isDay ? 'غائم جزئياً' : 'غائم جزئياً ليلاً', ico: isDay ? '⛅' : '☁️' };
+    if (c === 3) return { desc: 'غائم', ico: '☁️' };
+    if ([45, 48].includes(c)) return { desc: 'ضباب', ico: '🌫️' };
+    if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(c)) return { desc: 'أمطار', ico: '🌧️' };
+    if ([71, 73, 75, 77].includes(c)) return { desc: 'ثلوج', ico: '❄️' };
+    if ([95, 96, 99].includes(c)) return { desc: 'عاصفة رعدية', ico: '⛈️' };
+    return { desc: isDay ? 'طقس معتدل' : 'ليل هادئ', ico: isDay ? '🌤️' : '🌙' };
+  }
+
+  function shortCityName(label) {
+    return String(label || '').split(/[،,•-]/)[0].trim().slice(0, 16);
+  }
+
+  function paintWeatherEverywhere(w) {
+    if (!w) return;
+    const tempR = Math.round(w.temp);
+    const shortCity = shortCityName(w.cityLabel);
+
+    // 1. Top Header Weather Pill (icon + temp + short city name + tooltip with full condition)
+    const pill = document.getElementById('v131WeatherPill');
+    if (pill) {
+      pill.title = `${w.cityLabel} • ${w.desc} (${tempR}°C) — اضغط للتفاصيل أو تحديث الموقع`;
+      pill.innerHTML = `<span>${w.ico}</span><span class="v131-weather-temp">${tempR}°</span><span class="v131-weather-desc">${escapeHtml(shortCity || w.desc)}</span>`;
+    }
+
+    // 2. Profile & Weather Modal Detail Card
+    const cityEl = document.getElementById('v131WeatherCityTitle');
+    const bigEl = document.getElementById('v131WeatherTempBig');
+    const descEl = document.getElementById('v131WeatherDescFull');
+    if (cityEl && w.cityLabel) cityEl.textContent = w.cityLabel;
+    if (bigEl) bigEl.textContent = `${tempR}°C`;
+    if (descEl) descEl.textContent = `${w.ico} ${w.desc} • Open-Meteo`;
+
+    const metBox = document.getElementById('v136WeatherMetrics');
+    if (metBox && typeof w.feels === 'number') {
+      metBox.style.display = 'grid';
+      const elF = document.getElementById('v136WFeels'); if (elF) elF.textContent = `${Math.round(w.feels)}°`;
+      const elHL = document.getElementById('v136WHiLo'); if (elHL) elHL.textContent = (typeof w.hi === 'number' && typeof w.lo === 'number') ? `${Math.round(w.hi)}° / ${Math.round(w.lo)}°` : '--';
+      const elH = document.getElementById('v136WHum'); if (elH) elH.textContent = typeof w.hum === 'number' ? `${Math.round(w.hum)}%` : '--';
+      const elW = document.getElementById('v136WWind'); if (elW) elW.textContent = typeof w.wind === 'number' ? `${Math.round(w.wind)} كم/س` : '--';
+    }
+
+    // 3. Desk Mode (#zenOverlay) Weather Pill
+    const zp = document.getElementById('v135ZenWeatherPill');
+    if (zp) {
+      zp.textContent = `${w.ico} ${tempR}° ${shortCity ? '• ' + shortCity : w.desc}`;
+      zp.style.display = 'inline-flex';
+    }
+
+    // 4. Car Mode (#carOverlay) Weather Pill
+    const cp = document.getElementById('v136CarWeatherPill');
+    if (cp) {
+      cp.textContent = `${w.ico} ${tempR}° ${shortCity || ''}`.trim();
+      cp.style.display = 'inline-flex';
+    }
+  }
+
+  window.v136SyncLocationAndWeather = async function v136SyncLocationAndWeather(force = false) {
+    const loc = getUnifiedActiveLocation();
+    try {
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+      if (!force && cached && (Date.now() - cached.ts) < 20 * 60 * 1000 && Math.abs(cached.lat - loc.lat) < 0.05 && Math.abs(cached.lng - loc.lng) < 0.05) {
+        cached.cityLabel = loc.label;
+        paintWeatherEverywhere(cached);
+        return;
+      }
+    } catch {}
+
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lng}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`;
+      const r = await fetch(url);
+      if (!r.ok) return;
+      const j = await r.json();
+      const cur = j && j.current;
+      if (!cur) return;
+      const info = decodeWmoAr(cur.weather_code, cur.is_day === 1);
+      const data = {
+        temp: cur.temperature_2m,
+        feels: cur.apparent_temperature,
+        hum: cur.relative_humidity_2m,
+        wind: cur.wind_speed_10m,
+        hi: j.daily && j.daily.temperature_2m_max ? j.daily.temperature_2m_max[0] : null,
+        lo: j.daily && j.daily.temperature_2m_min ? j.daily.temperature_2m_min[0] : null,
+        desc: info.desc,
+        ico: info.ico,
+        lat: loc.lat,
+        lng: loc.lng,
+        cityLabel: loc.label,
+        ts: Date.now()
+      };
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+        localStorage.setItem('younis_v131_weather_cache', JSON.stringify(data));
+      } catch {}
+      paintWeatherEverywhere(data);
+    } catch {}
+  };
+
+  function bootV136() {
+    // 1. Run immediate unified weather sync with exact active coordinates (CUSTOM_GEO / GPS / Built-in)
+    window.v136SyncLocationAndWeather(false);
+
+    // 2. Hook citySelect change to force immediate fresh weather
+    const sel = document.getElementById('citySelect');
+    if (sel) sel.addEventListener('change', () => setTimeout(() => window.v136SyncLocationAndWeather(true), 120));
+
+    // 3. Hook v135SyncGpsCityAndWeather so GPS updates also populate full v136 metrics everywhere
+    if (typeof window.v135SyncGpsCityAndWeather === 'function') {
+      const prevGps = window.v135SyncGpsCityAndWeather;
+      window.v135SyncGpsCityAndWeather = async function(lat, lng) {
+        await prevGps(lat, lng);
+        await window.v136SyncLocationAndWeather(true);
+      };
+    }
+
+    // 4. Hook City Search selection clicks inside #v135CitySearchResults to force fresh unified weather
+    const resBox = document.getElementById('v135CitySearchResults');
+    if (resBox) {
+      resBox.addEventListener('click', (e) => {
+        if (e.target.closest('[data-cidx]')) {
+          setTimeout(() => window.v136SyncLocationAndWeather(true), 180);
+        }
+      });
+    }
+
+    // 5. Hook Home re-render & Profile Modal open so weather pill & detail card stay synced
+    if (typeof window.v8RenderHomeView === 'function') {
+      const prevH = window.v8RenderHomeView;
+      window.v8RenderHomeView = function() {
+        prevH();
+        window.v136SyncLocationAndWeather(false);
+      };
+    }
+    const prBtn = document.getElementById('v131ProfileBtn');
+    const wpBtn = document.getElementById('v131WeatherPill');
+    [prBtn, wpBtn].forEach(b => {
+      if (b) b.addEventListener('click', () => setTimeout(() => window.v136SyncLocationAndWeather(false), 60));
+    });
+
+    // 6. Silent auto-refresh every 20 minutes while app stays open
+    setInterval(() => window.v136SyncLocationAndWeather(true), 20 * 60 * 1000);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV136, 220));
+  else setTimeout(bootV136, 220);
+})();
+
+
+/* ===== MODULE: v13.7-clean-home-friday-card-restore.js ===== */
+(function initV137HomePolish() {
+  function syncHomeV137() {
+    const legacyLp = document.getElementById('v98HomeLastPlayedCard');
+    if (legacyLp) legacyLp.remove();
+    if (typeof window.v104InjectHomeFridayCard === 'function') {
+      window.v104InjectHomeFridayCard();
+    }
+  }
+
+  function bootV137() {
+    syncHomeV137();
+    if (typeof window.v8RenderHomeView === 'function') {
+      const prevH = window.v8RenderHomeView;
+      window.v8RenderHomeView = function() {
+        prevH();
+        syncHomeV137();
+      };
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV137, 250));
+  else setTimeout(bootV137, 250);
+})();
+
+
+/* ===== MODULE: v13.8-podcast-artwork-live-enricher-and-player-sync.js ===== */
+(function initV138PodcastArtwork() {
+  const POD_CACHE_KEY = 'younis_v138_pod_art_cache_v1';
+  const POD_META = {"ps_shaarawi": {"q": "", "wiki": "محمد متولي الشعراوي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Muhammad_Metwally_AlShaarawy.jpg"}, "ps_shaarawi_short": {"q": "تفسير الشعراوي", "wiki": "محمد متولي الشعراوي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Muhammad_Metwally_AlShaarawy.jpg"}, "ps_kishk": {"q": "الشيخ كشك", "wiki": "عبد الحميد كشك", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg"}, "ps_waai": {"q": "بودكاست وعي", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231d4ed8%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2360a5fa%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2360a5fa%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2360a5fa%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%92%A1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D9%88%D8%B9%D9%8A%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2360a5fa%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B2%D9%83%D9%8A%D8%A9%20%D8%A7%D9%84%D9%86%D9%81%D8%B3%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_qasas_quran": {"q": "قصص الأنبياء نبيل العوضي", "wiki": "نبيل العوضي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/40/Dome_of_The_Rock,_Jerusalem.jpg/500px-Dome_of_The_Rock,_Jerusalem.jpg"}, "ps_seerah_nabawiya": {"q": "السيرة النبوية راغب السرجاني", "wiki": "راغب السرجاني", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg"}, "ps_seerah_alaa": {"q": "السيرة النبوية علاء حامد", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/Quba_Mosque_Full_Picture_(2024).jpg/500px-Quba_Mosque_Full_Picture_(2024).jpg"}, "ps_amjad_samir": {"q": "الشيخ أمجد سمير", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230f766e%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23042f2e%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%235eead4%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%235eead4%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%235eead4%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%99%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D9%85%D8%AC%D8%AF%20%D8%B3%D9%85%D9%8A%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%235eead4%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AF%D8%B1%D9%88%D8%B3%20%D9%88%D8%AA%D8%B2%D9%83%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_hazem_shouman": {"q": "حازم شومان", "wiki": "حازم شومان", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23991b1b%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%232b0909%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fca5a5%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fca5a5%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fca5a5%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%94%A5%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%AD%D8%A7%D8%B2%D9%85%20%D8%B4%D9%88%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fca5a5%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%B1%D9%82%D8%A7%D8%A6%D9%82%20%D9%88%D9%85%D9%88%D8%A7%D8%B9%D8%B8%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_alaa_hamed_ch": {"q": "علاء حامد", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231e40af%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2393c5fd%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2393c5fd%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2393c5fd%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%98%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B9%D9%84%D8%A7%D8%A1%20%D8%AD%D8%A7%D9%85%D8%AF%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2393c5fd%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%81%D9%82%D9%87%20%D9%88%D8%AA%D9%81%D8%B3%D9%8A%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_rare_tilawat": {"q": "تلاوات نادرة", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg"}, "ps_qiraat_khashia": {"q": "تلاوات خاشعة", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg"}, "ps_afasy_pod": {"q": "Mishary Rashid Alafasy", "wiki": "مشاري راشد العفاسي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/2/24/%D0%9C%D0%B8%D1%88%D0%B0%D1%80%D0%B8_%D0%A0%D0%B0%D1%88%D0%B8%D0%B4.jpg"}, "ps_dosari_pod": {"q": "ياسر الدوسري", "wiki": "ياسر الدوسري", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg"}, "ps_islam_sobhi": {"q": "إسلام صبحي", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ad/Holy_Quran.jpg/500px-Holy_Quran.jpg"}, "ps_abdulrahman_mossad": {"q": "Abdul Rahman Mossad", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/41/Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg/500px-Muscat,_moschea_del_sultano_qaboos,_esterno_01.jpg"}, "ps_abdulbasit_pod": {"q": "Abdul Basit Abdus Samad", "wiki": "عبد الباسط عبد الصمد", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ee/Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg/500px-Abdul_Basit_'Abd_us-Samad_with_King_Faisal.jpg"}, "ps_minshawi_pod": {"q": "محمد صديق المنشاوي", "wiki": "محمد صديق المنشاوي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Elminshwey.jpg"}, "ps_husary_pod": {"q": "محمود خليل الحصري", "wiki": "محمود خليل الحصري", "fallback": "https://upload.wikimedia.org/wikipedia/commons/d/df/%D8%A8%D8%B7%D8%A7%D9%82%D8%A9_%D8%B4%D8%AE%D8%B5%D9%8A%D8%A9_%D9%84%D9%85%D8%AD%D9%85%D9%88%D8%AF_%D8%AE%D9%84%D9%8A%D9%84_%D8%A7%D9%84%D8%AD%D8%B5%D8%B1%D9%8A.png"}, "ps_refaat_pod": {"q": "الشيخ محمد رفعت", "wiki": "محمد رفعت", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/20/Mosque_of_Muhammad_Ali_in_Cairo.jpg/500px-Mosque_of_Muhammad_Ali_in_Cairo.jpg"}, "ps_mustafa_ismail_pod": {"q": "الشيخ مصطفى إسماعيل", "wiki": "مصطفى إسماعيل", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg"}, "ps_ajmi_pod": {"q": "أحمد العجمي قرآن", "wiki": "أحمد بن علي العجمي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/King_Faisal_Mosque.jpg/500px-King_Faisal_Mosque.jpg"}, "ps_ghamdi_pod": {"q": "سعد الغامدي قرآن", "wiki": "سعد الغامدي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d3/Green_Dome,_Masjid_Al_Nabawi.jpg/500px-Green_Dome,_Masjid_Al_Nabawi.jpg"}, "ps_muaiqly_pod": {"q": "ماهر المعيقلي قرآن", "wiki": "ماهر المعيقلي", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/Masjid_al-Haram,_Mecca_at_night.jpg/500px-Masjid_al-Haram,_Mecca_at_night.jpg"}, "ps_quran_radios_pod": {"q": "إذاعة القرآن الكريم", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Al_Azhar_Mosque_cairo.jpg/500px-Al_Azhar_Mosque_cairo.jpg"}, "ps_alf_leila": {"q": "ألف ليلة وليلة الإذاعة المصرية", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/39/Alhambra,_Granada_(7076748527).jpg/500px-Alhambra,_Granada_(7076748527).jpg"}, "ps_saa_lealbak": {"q": "ساعة لقلبك", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%239a3412%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23431407%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%AD%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B3%D8%A7%D8%B9%D8%A9%20%D9%84%D9%82%D9%84%D8%A8%D9%83%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fde047%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%83%D9%88%D9%85%D9%8A%D8%AF%D9%8A%D8%A7%20%D8%B2%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_radio_masr_gems": {"q": "الراديو المصري", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231e3a8a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fbbf24%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%BB%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B1%D9%88%D8%A7%D8%A6%D8%B9%20%D8%A7%D9%84%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fbbf24%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B1%D8%A7%D8%AB%20%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_omar": {"q": "مسلسل عمر", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg/500px-Jerusalem-2013-Temple_Mount-Al-Aqsa_Mosque_(NE_exposure).jpg"}, "ps_radio_zaman": {"q": "راديو زمان", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23065f46%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23022c22%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%236ee7b7%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%236ee7b7%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%236ee7b7%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%BB%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%B1%D8%A7%D8%AF%D9%8A%D9%88%20%D8%B2%D9%85%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%236ee7b7%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AF%D8%B1%D8%A7%D9%85%D8%A7%20%D8%A5%D8%B0%D8%A7%D8%B9%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_family_drama": {"q": "مسلسلات إذاعية", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%236d28d9%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%232e1065%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23ddd6fe%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23ddd6fe%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23ddd6fe%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%99%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D9%85%D8%B3%D9%84%D8%B3%D9%84%D8%A7%D8%AA%20%D8%B9%D8%A7%D8%A6%D9%84%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ddd6fe%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AF%D8%B1%D8%A7%D9%85%D8%A7%20%D8%A5%D8%B0%D8%A7%D8%B9%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_old_series": {"q": "مسلسلات إذاعية مصرية", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Ibn-Tulun_mosque_in_Cairo.jpg/500px-Ibn-Tulun_mosque_in_Cairo.jpg"}, "ps_ramadan_mem": {"q": "ذكريات رمضان", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg/500px-Abu_Dhabi_-_View_of_Sheikh_Zayed_Mosque_at_night_-_%D9%86%D8%B8%D8%B1%D8%A7_%D9%84%D9%85%D8%B3%D8%AC%D8%AF_%D8%A7%D9%84%D8%B4%D9%8A%D8%AE_%D8%B2%D8%A7%D9%8A%D8%AF_%D9%81%D9%8A_%D8%A7%D9%84%D9%84%D9%8A%D9%84_-_panoramio_(3).jpg"}, "ps_juha": {"q": "جحا", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23b45309%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23451a03%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fde68a%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fde68a%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fde68a%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%98%84%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D9%86%D9%88%D8%A7%D8%AF%D8%B1%20%D8%AC%D8%AD%D8%A7%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fde68a%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AD%D9%83%D8%A7%D9%8A%D8%A7%D8%AA%20%D8%B7%D8%B1%D9%8A%D9%81%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_bedtime": {"q": "حواديت قبل النوم", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231e1b4b%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%2309090b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23a5b4fc%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23a5b4fc%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23a5b4fc%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%99%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%AD%D9%88%D8%A7%D8%AF%D9%8A%D8%AA%20%D9%82%D8%A8%D9%84%20%D8%A7%D9%84%D9%86%D9%88%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23a5b4fc%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%82%D8%B5%D8%B5%20%D9%87%D8%A7%D8%AF%D8%A6%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_ablah_fadela": {"q": "أبلة فضيلة", "wiki": "فضيلة توفيق", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%239d174d%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%234c0519%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fbcfe8%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fbcfe8%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fbcfe8%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%B8%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D8%A8%D9%84%D8%A9%20%D9%81%D8%B6%D9%8A%D9%84%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fbcfe8%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%BA%D9%86%D9%88%D8%A9%20%D9%88%D8%AD%D8%AF%D9%88%D8%AA%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_fnjan": {"q": "فنجان ثمانية", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23111827%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23030712%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23f59e0b%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23f59e0b%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23f59e0b%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%E2%98%95%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D9%81%D9%86%D8%AC%D8%A7%D9%86%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23f59e0b%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AB%D9%85%D8%A7%D9%86%D9%8A%D8%A9%20%E2%80%A2%20%D8%AD%D9%88%D8%A7%D8%B1%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_socrates": {"q": "سقراط ثمانية", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230c4a6e%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23082f49%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2338bdf8%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2338bdf8%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8F%9B%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D8%B3%D9%82%D8%B1%D8%A7%D8%B7%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2338bdf8%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AB%D9%85%D8%A7%D9%86%D9%8A%D8%A9%20%E2%80%A2%20%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_bdoon": {"q": "بدون ورق", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%231f2937%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%2309090b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fbbf24%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fbbf24%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8E%99%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D8%AF%D9%88%D9%86%20%D9%88%D8%B1%D9%82%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fbbf24%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AD%D9%88%D8%A7%D8%B1%D8%A7%D8%AA%20%D9%81%D9%83%D8%B1%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_fajr": {"q": "الفجر ثمانية", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230f766e%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23042f2e%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fde047%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fde047%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%85%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D8%A7%D9%84%D9%81%D8%AC%D8%B1%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fde047%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AB%D9%85%D8%A7%D9%86%D9%8A%D8%A9%20%E2%80%A2%20%D9%8A%D9%88%D9%85%D9%8A%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_asmar": {"q": "أسمار ثمانية", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%2378350f%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23271002%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23fcd34d%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23fcd34d%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23fcd34d%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%93%9C%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D8%B3%D9%85%D8%A7%D8%B1%20%D9%88%D8%AA%D8%A7%D8%B1%D9%8A%D8%AE%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23fcd34d%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%82%D8%B5%D8%B5%20%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_daheeh": {"q": "الدحيح", "wiki": "أحمد الغندور (صانع محتوى)", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23064e3b%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%232dd4bf%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%232dd4bf%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%232dd4bf%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%A7%A0%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A7%D9%84%D8%AF%D8%AD%D9%8A%D8%AD%20%D9%88%D8%B9%D9%84%D9%88%D9%85%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%232dd4bf%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%85%D8%B9%D8%B1%D9%81%D8%A9%20%D9%85%D8%A8%D8%B3%D9%91%D8%B7%D8%A9%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_aqlia": {"q": "بودكاست عقلية", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23312e81%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23a78bfa%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23a78bfa%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23a78bfa%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%92%A1%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A8%D9%88%D8%AF%D9%83%D8%A7%D8%B3%D8%AA%20%D8%B9%D9%82%D9%84%D9%8A%D8%A9%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23a78bfa%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B7%D9%88%D9%8A%D8%B1%20%D8%A7%D9%84%D8%B0%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_qadaya": {"q": "أغرب القضايا", "wiki": "", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23450a0a%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23111827%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%23f87171%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%23f87171%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%23f87171%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%E2%9A%96%EF%B8%8F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%A3%D8%BA%D8%B1%D8%A8%20%D8%A7%D9%84%D9%82%D8%B6%D8%A7%D9%8A%D8%A7%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%23f87171%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D9%82%D8%B5%D8%B5%20%D9%88%D8%AA%D8%AD%D9%82%D9%8A%D9%82%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_ibrahim_elfiky": {"q": "إبراهيم الفقي", "wiki": "إبراهيم الفقي", "fallback": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20300%20300%22%3E%0A%20%20%20%20%20%20%3Cdefs%3E%0A%20%20%20%20%20%20%20%20%3ClinearGradient%20id%3D%22pg%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23065f46%22/%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%230f172a%22/%3E%0A%20%20%20%20%20%20%20%20%3C/linearGradient%3E%0A%20%20%20%20%20%20%3C/defs%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22url%28%23pg%29%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22250%22%20cy%3D%2252%22%20r%3D%2278%22%20fill%3D%22%2334d399%22%20opacity%3D%220.16%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%2248%22%20cy%3D%22248%22%20r%3D%2264%22%20fill%3D%22%23ffffff%22%20opacity%3D%220.06%22/%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2220%22%20y%3D%2220%22%20width%3D%22260%22%20height%3D%22260%22%20rx%3D%2228%22%20fill%3D%22none%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.38%22%20stroke-width%3D%222.5%22/%3E%0A%20%20%20%20%20%20%3Ccircle%20cx%3D%22150%22%20cy%3D%22104%22%20r%3D%2244%22%20fill%3D%22rgba%28255%2C255%2C255%2C0.12%29%22%20stroke%3D%22%2334d399%22%20stroke-opacity%3D%220.55%22%20stroke-width%3D%222%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22120%22%20text-anchor%3D%22middle%22%20font-size%3D%2240%22%3E%F0%9F%8C%9F%3C/text%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22192%22%20text-anchor%3D%22middle%22%20fill%3D%22%23ffffff%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2224%22%20font-weight%3D%22900%22%3E%D8%AF.%20%D8%A5%D8%A8%D8%B1%D8%A7%D9%87%D9%8A%D9%85%20%D8%A7%D9%84%D9%81%D9%82%D9%8A%3C/text%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%2246%22%20y%3D%22212%22%20width%3D%22208%22%20height%3D%2232%22%20rx%3D%2216%22%20fill%3D%22rgba%280%2C0%2C0%2C0.34%29%22/%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%22150%22%20y%3D%22233%22%20text-anchor%3D%22middle%22%20fill%3D%22%2334d399%22%20font-family%3D%22Cairo%2CTahoma%2Csans-serif%22%20font-size%3D%2214%22%20font-weight%3D%22800%22%3E%D8%AA%D8%B7%D9%88%D9%8A%D8%B1%20%D8%A7%D9%84%D8%B0%D8%A7%D8%AA%3C/text%3E%0A%20%20%20%20%3C/svg%3E"}, "ps_science_faith": {"q": "مصطفى محمود", "wiki": "مصطفى محمود", "fallback": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Dr_mustafa.jpg"}, "ps_mustafa_books": {"q": "مصطفى محمود كتب صوتية", "wiki": "مصطفى محمود", "fallback": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Dr_mustafa.jpg"}, "ps_mawraa": {"q": "ما وراء الطبيعة", "wiki": "أحمد خالد توفيق", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6c/Ahmed_Khaled_Tawfik.jpg/500px-Ahmed_Khaled_Tawfik.jpg"}, "ps_akt_all": {"q": "أحمد خالد توفيق", "wiki": "أحمد خالد توفيق", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6c/Ahmed_Khaled_Tawfik.jpg/500px-Ahmed_Khaled_Tawfik.jpg"}, "ps_audiobooks": {"q": "كتب صوتية عربية", "wiki": "", "fallback": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Mosque_Cordoba.jpg/500px-Mosque_Cordoba.jpg"}};
+
+  let podCache = {};
+  try { podCache = JSON.parse(localStorage.getItem(POD_CACHE_KEY) || '{}') || {}; } catch {}
+
+  function savePodCache() {
+    try { localStorage.setItem(POD_CACHE_KEY, JSON.stringify(podCache)); } catch {}
+  }
+
+  function verifyImageUrl(url) {
+    return new Promise((resolve) => {
+      if (!url) { resolve(false); return; }
+      const im = new Image();
+      let done = false;
+      const fin = (ok) => { if (!done) { done = true; resolve(ok); } };
+      im.onload = () => fin(im.naturalWidth >= 64 && im.naturalHeight >= 64);
+      im.onerror = () => fin(false);
+      setTimeout(() => fin(false), 4500);
+      im.referrerPolicy = 'no-referrer';
+      im.src = url;
+    });
+  }
+
+  async function fetchItunesPodcastCover(term) {
+    if (!term || term.length < 2) return '';
+    try {
+      const u = `https://itunes.apple.com/search?media=podcast&entity=podcast&limit=2&term=${encodeURIComponent(term)}`;
+      const r = await fetch(u);
+      if (!r.ok) return '';
+      const j = await r.json();
+      const hit = j && j.results && (j.results.find(x => x.artworkUrl600) || j.results[0]);
+      return (hit && (hit.artworkUrl600 || hit.artworkUrl100)) || '';
+    } catch { return ''; }
+  }
+
+  async function fetchArWikiPortrait(title) {
+    if (!title || title.length < 3) return '';
+    try {
+      const u = `https://ar.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+      const r = await fetch(u);
+      if (!r.ok) return '';
+      const j = await r.json();
+      const src = (j && j.thumbnail && j.thumbnail.source) || (j && j.originalimage && j.originalimage.source) || '';
+      if (src && !/Flag_of_|Map_of_|Commons-logo|Question_book|No_image/i.test(src)) return src;
+    } catch {}
+    return '';
+  }
+
+  function applyCoverToPosterCard(card, url, fallbackUrl) {
+    const artBox = card.querySelector('.v11-poster-art');
+    if (!artBox || !url) return;
+    const fb = artBox.querySelector('.v11-poster-fallback');
+    let img = artBox.querySelector('img');
+    if (!img) {
+      img = document.createElement('img');
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.alt = '';
+      artBox.insertBefore(img, artBox.firstChild);
+    }
+    img.onerror = () => {
+      if (fallbackUrl && img.src !== fallbackUrl) {
+        img.src = fallbackUrl;
+      } else {
+        img.style.display = 'none';
+        if (fb) fb.style.display = 'flex';
+      }
+    };
+    img.style.display = 'block';
+    img.src = url;
+    if (fb) fb.style.display = 'none';
+  }
+
+  const podQueue = [];
+  const podQueued = new Set();
+  let podBusy = false;
+
+  async function pumpPodArtQueue() {
+    if (podBusy) return;
+    podBusy = true;
+    while (podQueue.length) {
+      const job = podQueue.shift();
+      let found = '';
+      // Prefer official iTunes Podcast 600x600 cover first, then Arabic Wikipedia portrait!
+      if (job.q) {
+        const itUrl = await fetchItunesPodcastCover(job.q);
+        if (itUrl && await verifyImageUrl(itUrl)) found = itUrl;
+      }
+      if (!found && job.wiki) {
+        const wUrl = await fetchArWikiPortrait(job.wiki);
+        if (wUrl && await verifyImageUrl(wUrl)) found = wUrl;
+      }
+      if (found) {
+        podCache[job.id] = found;
+        savePodCache();
+        document.querySelectorAll('#v11HeritageMount .v11-poster-card').forEach(c => {
+          const cid = c.getAttribute('data-p111-id') || c.getAttribute('data-her-id') || c.getAttribute('data-pod-id');
+          if (cid === job.id) applyCoverToPosterCard(c, found, job.fallback);
+        });
+      } else {
+        podCache[job.id] = 'KEEP';
+        savePodCache();
+      }
+      await new Promise(res => setTimeout(res, 110));
+    }
+    podBusy = false;
+  }
+
+  function enrichAllPodcastPostersV138() {
+    const mount = document.getElementById('v11HeritageMount');
+    if (!mount) return;
+    mount.querySelectorAll('.v11-poster-card').forEach(card => {
+      const pid = card.getAttribute('data-p111-id') || card.getAttribute('data-her-id') || card.getAttribute('data-pod-id') || '';
+      if (!pid) return;
+      const meta = POD_META[pid] || {};
+      const cached = podCache[pid];
+
+      // 1. If we already discovered an official high-res iTunes/Wiki cover, paint it immediately!
+      if (cached && cached !== 'KEEP') {
+        applyCoverToPosterCard(card, cached, meta.fallback || '');
+        return;
+      }
+
+      // 2. If not yet queried & we have a search query or wiki title (especially for SVG-only podcast covers), queue live official cover fetch!
+      const isSvgPlaceholder = (meta.fallback || '').startsWith('data:image/svg');
+      const shouldFetchOfficial = !cached && (Boolean(meta.q) || (Boolean(meta.wiki) && isSvgPlaceholder));
+      if (shouldFetchOfficial && !podQueued.has(pid)) {
+        podQueued.add(pid);
+        podQueue.push({ id: pid, q: meta.q || '', wiki: meta.wiki || '', fallback: meta.fallback || '' });
+      }
+    });
+    pumpPodArtQueue();
+  }
+
+  function bootV138() {
+    const mount = document.getElementById('v11HeritageMount');
+    if (mount && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => setTimeout(enrichAllPodcastPostersV138, 40)).observe(mount, { childList: true, subtree: false });
+    }
+    if (typeof window.v4RenderPodcastsView === 'function') {
+      const prevPod = window.v4RenderPodcastsView;
+      window.v4RenderPodcastsView = function() {
+        prevPod();
+        setTimeout(enrichAllPodcastPostersV138, 60);
+      };
+    }
+    setTimeout(enrichAllPodcastPostersV138, 260);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV138, 220));
+  else setTimeout(bootV138, 220);
+})();
+
+
+/* ===== MODULE: v13.9-pro-carplay-live-map-navigation-and-podcast-sync.js ===== */
+(function initV139CarPlayAndPodcastSync() {
+  const HOME_PLACE_KEY = 'younis_v139_car_home';
+  const WORK_PLACE_KEY = 'younis_v139_car_work';
+
+  let leafletLoaded = false;
+  let leafletLoading = false;
+  let carMap = null;
+  let userMarker = null;
+  let destMarker = null;
+  let routeLine = null;
+  let currentCoords = null; // { lat, lng }
+  let activeDest = null;    // { lat, lng, label }
+  let tripStartTs = 0;
+  let tripDistKm = 0;
+  let lastTripPt = null;
+  let carTab = 'favs';
+  let gestTimer = null;
+
+  function haversineKm(aLat, aLng, bLat, bLng) {
+    const R = 6371, rad = d => d * Math.PI / 180;
+    const dLat = rad(bLat - aLat), dLng = rad(bLng - aLng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  function headingToArabic(deg) {
+    if (typeof deg !== 'number' || !Number.isFinite(deg)) return '--';
+    const dirs = ['شمال', 'ش.شرق', 'شرق', 'ج.شرق', 'جنوب', 'ج.غرب', 'غرب', 'ش.غرب'];
+    return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+  }
+
+  function getSavedPlace(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
+  }
+  function setSavedPlace(key, obj) {
+    try { localStorage.setItem(key, JSON.stringify(obj)); } catch {}
+    syncSavedPlaceChips();
+  }
+
+  function syncSavedPlaceChips() {
+    const hBtn = document.getElementById('v139ChipHome');
+    const wBtn = document.getElementById('v139ChipWork');
+    const h = getSavedPlace(HOME_PLACE_KEY);
+    const w = getSavedPlace(WORK_PLACE_KEY);
+    if (hBtn) {
+      hBtn.classList.toggle('is-saved', !!h);
+      hBtn.title = h ? `الذهاب إلى البيت (${h.label})` : 'اضغط لحفظ موقعك الحالي أو الوجهة كبيت';
+    }
+    if (wBtn) {
+      wBtn.classList.toggle('is-saved', !!w);
+      wBtn.title = w ? `الذهاب إلى العمل (${w.label})` : 'اضغط لحفظ موقعك الحالي أو الوجهة كعمل';
+    }
+  }
+
+  function getFallbackInitialCoords() {
+    const cfg = (state && state.prayerCfg) || {};
+    if (cfg.cityVal === 'CUSTOM_GEO' && cfg.customGeo) return { lat: cfg.customGeo.lat, lng: cfg.customGeo.lng };
+    if (cfg.cityVal === 'GPS' && cfg.gpsCoords) return { lat: cfg.gpsCoords.lat, lng: cfg.gpsCoords.lng };
+    if (typeof CITY_COORDS !== 'undefined' && CITY_COORDS[cfg.cityVal]) {
+      return { lat: CITY_COORDS[cfg.cityVal].lat, lng: CITY_COORDS[cfg.cityVal].lng };
+    }
+    return { lat: 18.2164, lng: 42.5053 };
+  }
+
+  // Lazy-load Leaflet CSS & JS only when Car Mode opens (zero initial overhead!)
+  function ensureLeafletReady(cb) {
+    if (window.L && typeof window.L.map === 'function') { leafletLoaded = true; cb(true); return; }
+    if (leafletLoading) { setTimeout(() => ensureLeafletReady(cb), 220); return; }
+    leafletLoading = true;
+
+    const loadCss = (href) => {
+      if (document.querySelector(`link[href="${href}"]`)) return;
+      const lk = document.createElement('link');
+      lk.rel = 'stylesheet';
+      lk.href = href;
+      document.head.appendChild(lk);
+    };
+    loadCss('https://unpkg.com/leaflet@1.9.4/dist/leaflet.css');
+
+    const tryScript = (urls, idx) => {
+      if (idx >= urls.length) { leafletLoading = false; cb(false); return; }
+      const sc = document.createElement('script');
+      sc.src = urls[idx];
+      sc.async = true;
+      sc.onload = () => { leafletLoading = false; leafletLoaded = true; cb(true); };
+      sc.onerror = () => tryScript(urls, idx + 1);
+      document.head.appendChild(sc);
+    };
+    tryScript([
+      'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+      'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'
+    ], 0);
+  }
+
+  function initCarPlayMap() {
+    const box = document.getElementById('v139CarMapBox');
+    if (!box) return;
+    if (carMap) {
+      setTimeout(() => { try { carMap.invalidateSize(); } catch {} }, 120);
+      return;
+    }
+    ensureLeafletReady((ok) => {
+      const ph = document.getElementById('v139MapPlaceholder');
+      if (!ok || !window.L) {
+        if (ph) ph.innerHTML = '<div style="font-size:26px;">🧭</div><div style="font-weight:800;margin-top:6px;">وضع الملاحة المباشرة</div><div style="font-size:12px;opacity:0.78;margin-top:4px;">اكتب وجهتك بالأسفل للانطلاق مباشرة بخرائط جوجل</div>';
+        return;
+      }
+      if (ph) ph.style.display = 'none';
+      const initPt = currentCoords || getFallbackInitialCoords();
+      carMap = window.L.map(box, {
+        center: [initPt.lat, initPt.lng],
+        zoom: 13,
+        zoomControl: false,
+        attributionControl: true
+      });
+      window._v1310CarMapRef = carMap;
+      if (typeof window.v1310ApplyCarMapStyle === 'function') {
+        window.v1310ApplyCarMapStyle(localStorage.getItem('younis_v1310_car_map_style') || 'satellite');
+      } else {
+        window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 19, attribution: '&copy; Esri'
+        }).addTo(carMap);
+      }
+
+      const pulseIcon = window.L.divIcon({
+        className: 'v139-gps-marker-wrap',
+        html: '<div class="v139-gps-pulse"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
+      userMarker = window.L.marker([initPt.lat, initPt.lng], { icon: pulseIcon }).addTo(carMap);
+      window._v1310UserMarker = userMarker;
+      window._v1310GetCarCoords = () => currentCoords || getFallbackInitialCoords();
+      setTimeout(() => { try { carMap.invalidateSize(); } catch {} }, 180);
+
+      // Tap anywhere on the live map to either route to that point OR calibrate your exact starting pin!
+      carMap.on('click', (ev) => {
+        if (!ev || !ev.latlng) return;
+        const clat = Number(ev.latlng.lat.toFixed(6));
+        const clng = Number(ev.latlng.lng.toFixed(6));
+        const popHtml = `
+          <div style="direction:rtl;font-family:Cairo,Tahoma,sans-serif;text-align:center;min-width:170px;">
+            <div style="font-size:11px;font-weight:800;margin-bottom:6px;color:#0f172a;">📍 ${clat.toFixed(4)}, ${clng.toFixed(4)}</div>
+            <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">
+              <button type="button" id="v1311PopRouteBtn" style="padding:5px 10px;border-radius:8px;border:none;background:#0d9488;color:#fff;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;">🧭 المسار لهنا</button>
+              <button type="button" id="v1311PopMyLocBtn" style="padding:5px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;">📌 هذا موقعي</button>
+            </div>
+          </div>`;
+        const pop = window.L.popup({ closeButton: true, autoPan: true }).setLatLng(ev.latlng).setContent(popHtml).openOn(carMap);
+        setTimeout(() => {
+          const rb = document.getElementById('v1311PopRouteBtn');
+          const ml = document.getElementById('v1311PopMyLocBtn');
+          if (rb) rb.onclick = () => {
+            carMap.closePopup(pop);
+            routeToDestination({ lat: clat, lng: clng, label: `نقطة على الخريطة (${clat.toFixed(4)}, ${clng.toFixed(4)})` });
+          };
+          if (ml) ml.onclick = () => {
+            carMap.closePopup(pop);
+            window._v1311ManualOriginLock = true;
+            currentCoords = { lat: clat, lng: clng };
+            if (userMarker) userMarker.setLatLng([clat, clng]);
+            if (window._v1311AccCircle) { try { carMap.removeLayer(window._v1311AccCircle); } catch {} window._v1311AccCircle = null; }
+            carMap.setView([clat, clng], Math.max(carMap.getZoom(), 16));
+            if (activeDest) routeToDestination(activeDest);
+            if (typeof showToast === 'function') showToast('تم تثبيت موقعك الحالي بدقة على الخريطة 📌');
+          };
+        }, 40);
+      });
+
+      // Request fresh high-accuracy GPS position immediately (never stale 30s cache!)
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (window._v1311ManualOriginLock) return;
+            const acc = pos.coords && typeof pos.coords.accuracy === 'number' ? pos.coords.accuracy : 9999;
+            // On desktop without GPS, if accuracy > 2500m and user already chose a custom city, warn gently
+            currentCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            window._v1311BestAcc = acc;
+            if (userMarker && carMap) {
+              userMarker.setLatLng([currentCoords.lat, currentCoords.lng]);
+              if (acc < 1500) {
+                if (window._v1311AccCircle) { try { carMap.removeLayer(window._v1311AccCircle); } catch {} }
+                window._v1311AccCircle = window.L.circle([currentCoords.lat, currentCoords.lng], {
+                  radius: Math.max(15, acc), color: '#27d99b', weight: 1.5, fillColor: '#27d99b', fillOpacity: 0.14
+                }).addTo(carMap);
+              }
+              if (!activeDest) carMap.setView([currentCoords.lat, currentCoords.lng], acc <= 150 ? 17 : 15);
+            }
+          },
+          () => {},
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      }
+    });
+  }
+
+  // Update Circular SVG Arc Speedometer + Live CarPlay Map Marker + Trip Telemetry
+  window.v139OnCarGpsPosition = function v139OnCarGpsPosition(pos, kmh) {
+    const arc = document.getElementById('v139SpeedArc');
+    if (arc) {
+      const pct = Math.max(0, Math.min(1, (kmh || 0) / 160));
+      const len = Math.round(pct * 216);
+      arc.setAttribute('stroke-dasharray', `${len} 290`);
+      arc.classList.toggle('is-fast', kmh >= 100 && kmh < 120);
+      arc.classList.toggle('is-over', kmh >= 120);
+    }
+
+    if (pos && pos.coords) {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const acc = typeof pos.coords.accuracy === 'number' ? Math.round(pos.coords.accuracy) : 0;
+
+      // If user manually calibrated pin on a GPS-less laptop, ignore coarse (>500m) network fixes!
+      if (window._v1311ManualOriginLock && acc > 500) {
+        return;
+      }
+      // If we already have a sharp GPS fix (<80m), ignore sudden coarse IP/cell bounces (>800m)
+      if (typeof window._v1311BestAcc === 'number' && window._v1311BestAcc < 80 && acc > 800) {
+        return;
+      }
+      if (!window._v1311BestAcc || acc < window._v1311BestAcc) window._v1311BestAcc = acc;
+
+      const isFirstFix = !lastTripPt;
+      currentCoords = { lat, lng };
+      if (!tripStartTs) tripStartTs = Date.now();
+      if (lastTripPt) {
+        const d = haversineKm(lastTripPt.lat, lastTripPt.lng, lat, lng);
+        if (d > 0.015 && d < 2 && acc < 120) tripDistKm += d;
+      }
+      lastTripPt = { lat, lng };
+
+      const gb = document.getElementById('v10CarGpsBadge');
+      if (gb) {
+        gb.textContent = acc > 0 && acc <= 150 ? `• GPS دقيق (±${acc}م)` : (acc > 150 ? '• موقع تقريبي (المس الخريطة للتثبيت)' : '• GPS نشط');
+      }
+
+      const tripEl = document.getElementById('v139TripStat');
+      if (tripEl) {
+        const dirAr = headingToArabic(pos.coords.heading);
+        tripEl.textContent = `${tripDistKm.toFixed(1)} كم • 🧭 ${dirAr}`;
+        tripEl.style.display = 'inline';
+      }
+
+      if (carMap && userMarker) {
+        userMarker.setLatLng([lat, lng]);
+        if (acc > 0 && acc < 1500 && window.L) {
+          if (window._v1311AccCircle) {
+            window._v1311AccCircle.setLatLng([lat, lng]).setRadius(Math.max(15, acc));
+          } else {
+            window._v1311AccCircle = window.L.circle([lat, lng], {
+              radius: Math.max(15, acc), color: '#27d99b', weight: 1.5, fillColor: '#27d99b', fillOpacity: 0.14
+            }).addTo(carMap);
+          }
+        }
+        if (!activeDest) {
+          if (isFirstFix) carMap.setView([lat, lng], acc <= 150 ? 17 : 15);
+          else carMap.panTo([lat, lng], { animate: true });
+        }
+      }
+    }
+  };
+
+  // Parse ALL coordinate formats: Arabic digits, +/-, DMS, Google Maps URLs, parentheses, spaces, %2C!
+  function parseCoordsFromInput(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return null;
+    // Normalize Arabic-Indic digits (٠-٩) & Persian digits & URL encoding
+    s = s.replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+         .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0))
+         .replace(/%2C/gi, ',')
+         .replace(/%20/gi, ' ')
+         .replace(/،/g, ',');
+
+    const validLatLng = (lat, lng, lbl) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+      return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)), label: lbl || `${lat.toFixed(4)}, ${lng.toFixed(4)}` };
+    };
+
+    // 1. DMS format e.g. 18°12'59.0"N 42°30'19.1"E
+    const dmsRx = /(\d{1,2})\s*[°º]\s*(\d{1,2})\s*['’′]\s*(\d{1,2}(?:\.\d+)?)\s*["”″]?\s*([NSns])\s*[,;\s+]*(\d{1,3})\s*[°º]\s*(\d{1,2})\s*['’′]\s*(\d{1,2}(?:\.\d+)?)\s*["”″]?\s*([EWew])/;
+    const mDms = s.match(dmsRx);
+    if (mDms) {
+      let lat = parseFloat(mDms[1]) + parseFloat(mDms[2]) / 60 + parseFloat(mDms[3]) / 3600;
+      let lng = parseFloat(mDms[5]) + parseFloat(mDms[6]) / 60 + parseFloat(mDms[7]) / 3600;
+      if (mDms[4].toUpperCase() === 'S') lat = -lat;
+      if (mDms[8].toUpperCase() === 'W') lng = -lng;
+      const r = validLatLng(lat, lng, `إحداثيات (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+      if (r) return r;
+    }
+
+    // 2. Google Maps !3dLAT!4dLNG (most exact pin coordinate in full Google Maps URLs)
+    const m3d = s.match(/!3d([+-]?\d{1,2}\.\d+)!4d([+-]?\d{1,3}\.\d+)/);
+    if (m3d) {
+      const r = validLatLng(parseFloat(m3d[1]), parseFloat(m3d[2]), 'موقع من خرائط جوجل');
+      if (r) return r;
+    }
+
+    // 3. Google Maps URL query params: q=, ll=, destination=, query=, center=
+    const mQ = s.match(/[?&](?:q|ll|destination|query|center)=([+-]?\d{1,2}\.\d+)[,\s+]+([+-]?\d{1,3}\.\d+)/i);
+    if (mQ) {
+      const r = validLatLng(parseFloat(mQ[1]), parseFloat(mQ[2]), 'موقع من خرائط جوجل');
+      if (r) return r;
+    }
+
+    // 4. Google Maps @lat,lng or /place/lat,lng or /search/lat,lng
+    const mAt = s.match(/(?:@|\/place\/|\/search\/)([+-]?\d{1,2}\.\d+)[,\s+]+([+-]?\d{1,3}\.\d+)/i);
+    if (mAt) {
+      const r = validLatLng(parseFloat(mAt[1]), parseFloat(mAt[2]), 'موقع من خرائط جوجل');
+      if (r) return r;
+    }
+
+    // 5. General decimal coordinates anywhere in text (with optional +, degrees °, N/S/E/W, parens, comma or space)
+    const mAny = s.match(/([+-]?\d{1,2}\.\d+)\s*°?\s*([NSns])?\s*[,;\s+|/]+\s*([+-]?\d{1,3}\.\d+)\s*°?\s*([EWew])?/);
+    if (mAny) {
+      let lat = parseFloat(mAny[1]);
+      let lng = parseFloat(mAny[3]);
+      if (mAny[2] && mAny[2].toUpperCase() === 'S') lat = -Math.abs(lat);
+      if (mAny[4] && mAny[4].toUpperCase() === 'W') lng = -Math.abs(lng);
+      const r = validLatLng(lat, lng, `إحداثيات (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+      if (r) return r;
+    }
+    return null;
+  }
+
+  async function geocodeDestination(query) {
+    const parsed = parseCoordsFromInput(query);
+    if (parsed) return parsed;
+    // Try Nominatim with proximity bias around currentCoords
+    const origin = currentCoords || getFallbackInitialCoords();
+    try {
+      const viewbox = `${origin.lng - 1.5},${origin.lat + 1.5},${origin.lng + 1.5},${origin.lat - 1.5}`;
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=ar&viewbox=${viewbox}&q=${encodeURIComponent(query)}`);
+      if (r.ok) {
+        const arr = await r.json();
+        if (arr && arr[0]) {
+          return {
+            lat: parseFloat(arr[0].lat),
+            lng: parseFloat(arr[0].lon),
+            label: (arr[0].display_name || query).split(',')[0].trim()
+          };
+        }
+      }
+    } catch {}
+    // Fallback to Open-Meteo Geocoding
+    try {
+      const r2 = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=ar&format=json`);
+      if (r2.ok) {
+        const j2 = await r2.json();
+        const hit = j2 && j2.results && j2.results[0];
+        if (hit) return { lat: hit.latitude, lng: hit.longitude, label: hit.name };
+      }
+    } catch {}
+    return null;
+  }
+
+  async function routeToDestination(dest) {
+    if (!dest) return;
+    activeDest = dest;
+    const origin = currentCoords || getFallbackInitialCoords();
+    const hud = document.getElementById('v139CarRouteHud');
+    const nameEl = document.getElementById('v139RouteDestName');
+    const etaEl = document.getElementById('v139RouteEtaText');
+    if (hud) hud.style.display = 'flex';
+    if (nameEl) nameEl.textContent = dest.label || 'الوجهة المختارة';
+    const straightKm = haversineKm(origin.lat, origin.lng, dest.lat, dest.lng);
+    if (etaEl) etaEl.textContent = `⏳ جاري حساب المسار (~${straightKm.toFixed(1)} كم)...`;
+
+    // Draw Destination Pin on Leaflet Map
+    if (carMap && window.L) {
+      if (destMarker) carMap.removeLayer(destMarker);
+      if (routeLine) carMap.removeLayer(routeLine);
+      destMarker = window.L.circleMarker([dest.lat, dest.lng], {
+        radius: 9, color: '#ffffff', weight: 3, fillColor: '#f59e0b', fillOpacity: 1
+      }).addTo(carMap);
+    }
+
+    // Fetch Real Driving Route via OSRM Public API
+    try {
+      const u = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
+      const r = await fetch(u);
+      if (r.ok) {
+        const j = await r.json();
+        const rt = j && j.routes && j.routes[0];
+        if (rt) {
+          const distKm = (rt.distance / 1000).toFixed(1);
+          const mins = Math.max(1, Math.round(rt.duration / 60));
+          const etaStr = mins >= 60 ? `${Math.floor(mins / 60)} س ${mins % 60} د` : `${mins} دقيقة`;
+          if (etaEl) etaEl.textContent = `🚗 ${distKm} كم • الوقت المتوقع: ${etaStr}`;
+          if (carMap && window.L && rt.geometry && Array.isArray(rt.geometry.coordinates)) {
+            const latlngs = rt.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+            const cs = getComputedStyle(document.documentElement);
+            const acc = (cs.getPropertyValue('--v13-accent') || '#27d99b').trim();
+            routeLine = window.L.polyline(latlngs, { color: acc, weight: 5, opacity: 0.92 }).addTo(carMap);
+            carMap.fitBounds(routeLine.getBounds(), { padding: [46, 46] });
+          }
+          return;
+        }
+      }
+    } catch {}
+
+    // Fallback straight-line ETA if OSRM offline
+    if (etaEl) etaEl.textContent = `📍 المسافة المباشرة: ${straightKm.toFixed(1)} كم`;
+    if (carMap && window.L) {
+      carMap.fitBounds([[origin.lat, origin.lng], [dest.lat, dest.lng]], { padding: [50, 50] });
+    }
+  }
+
+  async function findNearestRoadPoi(type, arabicLabel) {
+    const origin = currentCoords || getFallbackInitialCoords();
+    if (typeof showToast === 'function') showToast(`جاري البحث عن ${arabicLabel} بالقرب منك...`);
+    const qMap = { mosque: 'mosque', fuel: 'fuel station' };
+    try {
+      const vb = `${origin.lng - 0.18},${origin.lat + 0.18},${origin.lng + 0.18},${origin.lat - 0.18}`;
+      const u = `https://nominatim.openstreetmap.org/search?format=json&limit=5&bounded=1&viewbox=${vb}&accept-language=ar&q=${encodeURIComponent(qMap[type] || type)}`;
+      const r = await fetch(u);
+      if (r.ok) {
+        const arr = await r.json();
+        if (arr && arr.length) {
+          arr.sort((a, b) => haversineKm(origin.lat, origin.lng, parseFloat(a.lat), parseFloat(a.lon)) - haversineKm(origin.lat, origin.lng, parseFloat(b.lat), parseFloat(b.lon)));
+          const best = arr[0];
+          await routeToDestination({
+            lat: parseFloat(best.lat),
+            lng: parseFloat(best.lon),
+            label: (best.display_name || arabicLabel).split(',')[0].trim()
+          });
+          return;
+        }
+      }
+    } catch {}
+    // Fallback: launch Google Maps directly searching for nearest Mosque / Fuel!
+    const gmUrl = `https://www.google.com/maps/search/${encodeURIComponent(arabicLabel)}/@${origin.lat},${origin.lng},14z`;
+    window.open(gmUrl, '_blank', 'noopener');
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. 3-TAB SYMMETRICAL QUICK SWITCHER (FAVS | QURAN | PODCASTS) WITH REAL LOGOS
+  // --------------------------------------------------------------------------
+  function getThumbForStation(st) {
+    const fallback = './icons/icon-192.png';
+    if (!st) return { url: fallback, isLogo: false };
+    // Try finding rendered card art or cached v138 art
+    try {
+      const c = JSON.parse(localStorage.getItem('younis_v138_real_art_cache_v2') || '{}');
+      if (c[st.id] && c[st.id].url && c[st.id].url !== 'NONE') {
+        return { url: c[st.id].url, isLogo: c[st.id].mode === 'logo' };
+      }
+    } catch {}
+    const domImg = document.querySelector(`#stationsContainer .station-card[data-station-id="${st.id}"] img.v134-real-art`);
+    if (domImg && domImg.src) return { url: domImg.src, isLogo: domImg.classList.contains('is-logo') };
+    return { url: fallback, isLogo: false };
+  }
+
+  window.v139RenderCarSwitcher = renderCarSwitcherV139;
+  function renderCarSwitcherV139() {
+    const grid = document.getElementById('carFavsGrid');
+    if (!grid) return;
+    const all = (typeof getAllLocalStations === 'function') ? getAllLocalStations() : [];
+    const allMap = new Map(all.map(s => [s.id, s]));
+
+    let items = [];
+    if (carTab === 'favs') {
+      const favs = (state.favorites || []).map(id => allMap.get(id)).filter(Boolean);
+      const defaults = ['cairo', 'saudi', 'nogoum-fm', 'radio-9090', 'radio-masr', 'mishary-alafasi']
+        .map(id => allMap.get(id)).filter(Boolean);
+      const merged = [...favs];
+      defaults.forEach(d => { if (merged.length < 6 && !merged.some(x => x.id === d.id)) merged.push(d); });
+      items = merged.slice(0, 6).map(st => {
+        const th = getThumbForStation(st);
+        return {
+          id: st.id,
+          name: st.name,
+          thumb: th.url,
+          isLogo: th.isLogo,
+          active: !!(state.currentStation && state.currentStation.id === st.id),
+          run: () => { if (typeof playStation === 'function') playStation(st); }
+        };
+      });
+    } else if (carTab === 'quran') {
+      const qIds = ['cairo', 'saudi', 'mishary-alafasi', 'maher', 'mohammed-siddiq-alminshawi', 'abdulbasit-abdulsamad'];
+      const qList = qIds.map(id => allMap.get(id)).filter(Boolean);
+      items = qList.slice(0, 6).map(st => {
+        const th = getThumbForStation(st);
+        return {
+          id: st.id,
+          name: st.name,
+          thumb: th.url,
+          isLogo: th.isLogo,
+          active: !!(state.currentStation && state.currentStation.id === st.id),
+          run: () => { if (typeof playStation === 'function') playStation(st); }
+        };
+      });
+    } else {
+      // Quick Podcasts & Islamic Audio Channels (Instant 1-Tap Play while driving!)
+      const podQuick = [
+        { id: 'almukhtasar-fi-alsiyra', label: 'السيرة النبوية (مباشر)' },
+        { id: 'alanbiya', label: 'قصص الأنبياء (مباشر)' },
+        { id: 'mukhtasartafsir', label: 'المختصر في التفسير' },
+        { id: 'sahabah', label: 'حياة الصحابة' },
+        { id: 'riyad', label: 'رياض الصالحين' },
+        { id: 'sakeenah', label: 'آيات السكينة' }
+      ];
+      items = podQuick.map(p => {
+        const st = allMap.get(p.id);
+        if (!st) return null;
+        const th = getThumbForStation(st);
+        return {
+          id: st.id,
+          name: p.label,
+          thumb: th.url,
+          isLogo: th.isLogo,
+          active: !!(state.currentStation && state.currentStation.id === st.id),
+          run: () => { if (typeof playStation === 'function') playStation(st); }
+        };
+      }).filter(Boolean);
+    }
+
+    grid.innerHTML = '';
+    items.forEach((it, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isLastOdd = (items.length % 2 === 1 && idx === items.length - 1);
+      btn.className = 'car-fav-btn' + (it.active ? ' active' : '') + (isLastOdd ? ' is-span-full' : '');
+      btn.innerHTML = `
+        <img class="v139-car-fav-thumb ${it.isLogo ? 'is-logo' : ''}" src="${escapeHtml(it.thumb)}" alt="" referrerpolicy="no-referrer" onerror="this.src='./icons/icon-192.png'" />
+        <span class="v139-car-fav-txt">${escapeHtml(it.name)}</span>
+      `;
+      btn.onclick = () => {
+        it.run();
+        setTimeout(renderCarSwitcherV139, 120);
+      };
+      grid.appendChild(btn);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. PODCAST PLAYER ARTWORK SYNC + EYES-FREE GESTURE HUD
+  // --------------------------------------------------------------------------
+  window.v139SyncPodcastArt = function v139SyncPodcastArt(item) {
+    if (!item) return;
+    let imgUrl = item.img || '';
+    try {
+      const pc = JSON.parse(localStorage.getItem('younis_v138_pod_art_cache_v1') || '{}');
+      if (pc[item.id] && pc[item.id] !== 'KEEP') imgUrl = pc[item.id];
+    } catch {}
+    if (!imgUrl) return;
+
+    const putImg = (el, cls) => {
+      if (!el) return;
+      el.innerHTML = `<img class="${cls}" src="${escapeHtml(imgUrl)}" alt="" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" onerror="this.src='./icons/icon-192.png'" />`;
+    };
+    putImg(document.getElementById('playerArt'), 'v134-player-img');
+    putImg(document.getElementById('npDiscArt'), 'v134-player-img');
+    const heroEmb = document.querySelector('#homePanel .v13-hero-emblem');
+    if (heroEmb) putImg(heroEmb, 'v134-hero-art-img');
+    const zLogo = document.querySelector('#zenOverlay .zen-media-logo');
+    if (zLogo) { zLogo.classList.remove('is-logo'); zLogo.src = imgUrl; }
+    const cLogo = document.querySelector('#carOverlay .car-hero-logo');
+    if (cLogo) { cLogo.classList.remove('is-logo'); cLogo.src = imgUrl; }
+  };
+
+  window.v139ShowCarGestureHud = function v139ShowCarGestureHud(text) {
+    const hud = document.getElementById('v139CarGestureHud');
+    if (!hud) return;
+    hud.textContent = text;
+    hud.classList.add('show');
+    clearTimeout(gestTimer);
+    gestTimer = setTimeout(() => hud.classList.remove('show'), 950);
+  };
+
+  // --------------------------------------------------------------------------
+  // 4. WIRE ALL PRO CARPLAY CONTROLS & OBSERVE CAR OVERLAY OPENING
+  // --------------------------------------------------------------------------
+  function wireV139CarPlayControls() {
+    const carEl = document.getElementById('carOverlay');
+    if (!carEl || carEl.dataset.v139Wired) return;
+    carEl.dataset.v139Wired = '1';
+
+    // Night Dim Toggle
+    const dimBtn = document.getElementById('v139CarNightDimBtn');
+    if (dimBtn) {
+      dimBtn.onclick = () => {
+        const on = carEl.classList.toggle('v139-night-dim');
+        dimBtn.classList.toggle('btn-primary', on);
+        if (typeof showToast === 'function') showToast(on ? 'تم تفعيل وضع القيادة الليلي الهادئ 🌙' : 'تمت العودة للإضاءة العادية ☀️');
+      };
+    }
+
+    // Travel Dua Sheet
+    const duaBtn = document.getElementById('v139TravelDuaBtn');
+    const duaSheet = document.getElementById('v139TravelDuaSheet');
+    const closeDua = document.getElementById('v139CloseDuaBtn');
+    if (duaBtn && duaSheet) duaBtn.onclick = () => { duaSheet.style.display = 'flex'; };
+    if (closeDua && duaSheet) closeDua.onclick = () => { duaSheet.style.display = 'none'; };
+    if (duaSheet) duaSheet.onclick = (e) => { if (e.target === duaSheet) duaSheet.style.display = 'none'; };
+
+    // Road Azkar (Morning/Evening auto-selection!)
+    const azkBtn = document.getElementById('v139RoadAzkarBtn');
+    if (azkBtn) {
+      azkBtn.onclick = () => {
+        const h = new Date().getHours();
+        const targetId = (h >= 4 && h < 15) ? 'athkar-sabah' : 'athkar-masa';
+        const st = (typeof getAllLocalStations === 'function') ? getAllLocalStations().find(x => x.id === targetId) : null;
+        if (st && typeof playStation === 'function') {
+          playStation(st);
+          window.v139ShowCarGestureHud(targetId === 'athkar-sabah' ? '📿 أذكار الصباح' : '📿 أذكار المساء');
+        }
+      };
+    }
+
+    // -15s / +15s Seek Controls
+    const sbBtn = document.getElementById('v139CarSeekBackBtn');
+    const sfBtn = document.getElementById('v139CarSeekFwdBtn');
+    if (sbBtn) sbBtn.onclick = () => {
+      if (typeof audio !== 'undefined' && Number.isFinite(audio.currentTime) && audio.duration > 0) {
+        audio.currentTime = Math.max(0, audio.currentTime - 15);
+        window.v139ShowCarGestureHud('⏪ -15 ثانية');
+      } else if (typeof showToast === 'function') showToast('التقديم والترجيع متاحان للسور والبودكاست');
+    };
+    if (sfBtn) sfBtn.onclick = () => {
+      if (typeof audio !== 'undefined' && Number.isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = Math.min(audio.duration, audio.currentTime + 15);
+        window.v139ShowCarGestureHud('+15 ثانية ⏩');
+      } else if (typeof showToast === 'function') showToast('التقديم والترجيع متاحان للسور والبودكاست');
+    };
+
+    // 3-Tab Switcher
+    const tabsWrap = document.getElementById('v139CarSwitcherTabs');
+    if (tabsWrap) {
+      tabsWrap.querySelectorAll('[data-ctab]').forEach(tb => {
+        tb.onclick = () => {
+          carTab = tb.getAttribute('data-ctab') || 'favs';
+          tabsWrap.querySelectorAll('[data-ctab]').forEach(x => x.classList.toggle('active', x === tb));
+          renderCarSwitcherV139();
+        };
+      });
+    }
+
+    // Map Destination Search & Paste Link Handler
+    const destInp = document.getElementById('v139CarDestInput');
+    const goBtn = document.getElementById('v139CarNavGoBtn');
+    const runNavSearch = async () => {
+      const q = (destInp && destInp.value || '').trim();
+      if (!q) { if (typeof showToast === 'function') showToast('اكتب اسم الوجهة أو الصق رابط خرائط جوجل'); return; }
+      if (typeof showToast === 'function') showToast('جاري تحديد الوجهة وحساب المسار...');
+      const dest = await geocodeDestination(q);
+      if (dest) {
+        await routeToDestination(dest);
+      } else if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(q)) {
+        if (typeof showToast === 'function') {
+          showToast('الروابط المختصرة محمية من المتصفح — انسخ الإحداثيات (مثل 18.216, 42.505) أو اكتب اسم المكان لرسم المسار هنا');
+        }
+      } else {
+        if (typeof showToast === 'function') {
+          showToast('لم يتم العثور على الموقع — تأكد من الاسم أو الصق الإحداثيات (مثال: 18.3067, 42.7294)');
+        }
+      }
+    };
+    if (goBtn) goBtn.onclick = runNavSearch;
+    if (destInp) destInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runNavSearch(); } });
+
+    // Launch Google Maps Turn-by-Turn Navigation!
+    const gmBtn = document.getElementById('v139OpenGmapsBtn');
+    if (gmBtn) {
+      gmBtn.onclick = () => {
+        if (!activeDest) return;
+        const url = `https://www.google.com/maps/dir/?api=1&destination=${activeDest.lat},${activeDest.lng}&travelmode=driving`;
+        window.open(url, '_blank', 'noopener');
+        if (typeof showToast === 'function') showToast('جاري فتح التوجيه في خرائط جوجل — الراديو مستمر في الخلفية 🧭');
+      };
+    }
+
+    // Clear Active Route
+    const clrBtn = document.getElementById('v139ClearRouteBtn');
+    if (clrBtn) {
+      clrBtn.onclick = () => {
+        activeDest = null;
+        const hud = document.getElementById('v139CarRouteHud');
+        if (hud) hud.style.display = 'none';
+        if (carMap) {
+          if (destMarker) { carMap.removeLayer(destMarker); destMarker = null; }
+          if (routeLine) { carMap.removeLayer(routeLine); routeLine = null; }
+          if (currentCoords) carMap.setView([currentCoords.lat, currentCoords.lng], 15);
+        }
+      };
+    }
+
+    // Center on My GPS
+    const ctrBtn = document.getElementById('v139CarCenterGpsBtn');
+    if (ctrBtn) {
+      ctrBtn.onclick = () => {
+        window._v1311ManualOriginLock = false;
+        if (typeof window.v1310StartCarGpsAlwaysOn === 'function') window.v1310StartCarGpsAlwaysOn();
+        if (navigator.geolocation) {
+          if (typeof showToast === 'function') showToast('جاري تحديث موقعك الدقيق (GPS)... 📍');
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              const curK = parseInt(document.getElementById('v10CarSpeedNum')?.textContent || '0', 10) || 0;
+              if (typeof window.v139OnCarGpsPosition === 'function') window.v139OnCarGpsPosition(pos, curK);
+              if (carMap) carMap.setView([pos.coords.latitude, pos.coords.longitude], 17);
+              if (activeDest) routeToDestination(activeDest);
+            },
+            () => {
+              if (currentCoords && carMap) carMap.setView([currentCoords.lat, currentCoords.lng], 16);
+              if (typeof showToast === 'function') showToast('اضغط على أي نقطة في الخريطة لتثبيت موقعك الدقيق 📌');
+            },
+            { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 }
+          );
+        } else if (currentCoords && carMap) {
+          carMap.setView([currentCoords.lat, currentCoords.lng], 16);
+        }
+      };
+    }
+
+    // Home / Work / Mosque / Fuel / Save Place Quick Chips
+    const hBtn = document.getElementById('v139ChipHome');
+    const wBtn = document.getElementById('v139ChipWork');
+    const mBtn = document.getElementById('v139ChipMosque');
+    const fBtn = document.getElementById('v139ChipFuel');
+    const svBtn = document.getElementById('v139SavePlaceBtn');
+
+    if (hBtn) hBtn.onclick = () => {
+      const h = getSavedPlace(HOME_PLACE_KEY);
+      if (h) routeToDestination(h);
+      else if (typeof showToast === 'function') showToast('حدد البيت أولاً بكتابة عنوانه أو الضغط على «📌 حفظ وجهة»');
+    };
+    if (wBtn) wBtn.onclick = () => {
+      const w = getSavedPlace(WORK_PLACE_KEY);
+      if (w) routeToDestination(w);
+      else if (typeof showToast === 'function') showToast('حدد العمل أولاً بكتابة عنوانه أو الضغط على «📌 حفظ وجهة»');
+    };
+    if (mBtn) mBtn.onclick = () => findNearestRoadPoi('mosque', 'أقرب مسجد');
+    if (fBtn) fBtn.onclick = () => findNearestRoadPoi('fuel', 'أقرب محطة وقود');
+    if (svBtn) svBtn.onclick = () => {
+      const target = activeDest || (currentCoords ? { lat: currentCoords.lat, lng: currentCoords.lng, label: 'موقعي المحفوظ' } : null);
+      if (!target) {
+        if (typeof showToast === 'function') showToast('فعّل GPS أو ابحث عن وجهة أولاً لحفظها كبيت أو عمل');
+        return;
+      }
+      const isHome = !getSavedPlace(HOME_PLACE_KEY) || confirm('اضغط "موافق" لحفظ الوجهة كـ (🏠 البيت) — أو "إلغاء" لحفظها كـ (🏢 العمل)');
+      setSavedPlace(isHome ? HOME_PLACE_KEY : WORK_PLACE_KEY, {
+        lat: target.lat,
+        lng: target.lng,
+        label: isHome ? `البيت (${target.label})` : `العمل (${target.label})`
+      });
+      if (typeof showToast === 'function') showToast(isHome ? 'تم حفظ موقع البيت 🏠' : 'تم حفظ موقع العمل 🏢');
+    };
+
+    syncSavedPlaceChips();
+
+    // Override renderCarFavs so our 3-tab real-logo symmetrical grid always renders!
+    if (typeof window.renderCarFavs === 'function') {
+      window.renderCarFavs = renderCarSwitcherV139;
+    }
+
+    // Watch #carOverlay opening to lazily initialize Map & render Switcher cleanly
+    new MutationObserver(() => {
+      if (carEl.classList.contains('open')) {
+        initCarPlayMap();
+        renderCarSwitcherV139();
+        syncSavedPlaceChips();
+      }
+    }).observe(carEl, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  function bootV139() {
+    wireV139CarPlayControls();
+    // Re-sync switcher active state whenever station changes
+    if (typeof window.playStation === 'function') {
+      const prevPS = window.playStation;
+      window.playStation = function(st) {
+        prevPS(st);
+        if (document.getElementById('carOverlay')?.classList.contains('open')) {
+          setTimeout(renderCarSwitcherV139, 90);
+        }
+      };
+      playStation = window.playStation;
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV139, 260));
+  else setTimeout(bootV139, 260);
+})();
+
+
+/* ===== MODULE: v13.10-hybrid-satellite-road-speedlimit-alwayson-gps-audible-dua.js ===== */
+(function initV1310CarPlayPro() {
+  const MAP_STYLE_KEY = 'younis_v1310_car_map_style';
+  const AUTO_DUA_KEY = 'younis_v1310_auto_travel_dua';
+  const SPEED_MODE_KEY = 'younis_v1310_speed_alert_mode';
+
+  const TRAVEL_DUA_TEXT = 'الله أكبر، الله أكبر، الله أكبر، سبحان الذي سخر لنا هذا وما كنا له مقرنين، وإنا إلى ربنا لمنقلبون. اللهم إنا نسألك في سفرنا هذا البر والتقوى، ومن العمل ما ترضى، اللهم هون علينا سفرنا هذا واطو عنا بعده، اللهم أنت الصاحب في السفر، والخليفة في الأهل.';
+  const TRAVEL_DUA_AUDIO_URLS = [
+    'https://www.hisnmuslim.com/audio/ar/208.mp3',
+    'https://www.hisnmuslim.com/audio/ar/ar_7esn_AlMoslem_by_Doors_097.mp3',
+    'https://www.hisnmuslim.com/audio/ar/207.mp3'
+  ];
+
+  let activeTileLayers = [];
+  let currentRoadLimit = null;   // { limit: 80, exact: true, roadName: '...' }
+  let lastRoadQueryPt = null;
+  let lastRoadQueryTs = 0;
+  let roadQueryBusy = false;
+  let lastOverspeedBeepTs = 0;
+  let autoDuaPlayedThisTrip = false;
+
+  // Dedicated Audible Travel Dua Audio Controller
+  let duaAudio = null;
+  let duaPlaying = false;
+  let radioWasPlayingBeforeDua = false;
+
+  function haversineM(aLat, aLng, bLat, bLng) {
+    const R = 6371000, rad = d => d * Math.PI / 180;
+    const dLat = rad(bLat - aLat), dLng = rad(bLng - aLng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  // --------------------------------------------------------------------------
+  // 1. FREE 3-LAYER MAP ENGINE (HYBRID SATELLITE ROADS+HOUSES / DARK OSM / DAY OSM)
+  // --------------------------------------------------------------------------
+  window.v1310ApplyCarMapStyle = function v1310ApplyCarMapStyle(styleId) {
+    const map = window._v1310CarMapRef;
+    const mapBox = document.getElementById('v139CarMapBox');
+    const style = ['satellite', 'dark', 'day'].includes(styleId) ? styleId : 'satellite';
+    try { localStorage.setItem(MAP_STYLE_KEY, style); } catch {}
+
+    document.querySelectorAll('#v1310MapStyleBar [data-mstyle]').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-mstyle') === style);
+    });
+    if (mapBox) mapBox.classList.toggle('v1310-map-dark', style === 'dark');
+    if (!map || !window.L) return;
+
+    activeTileLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+    activeTileLayers = [];
+
+    const addEsriFallback = (isSat) => {
+      activeTileLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+      activeTileLayers = [];
+      if (isSat) {
+        const b = window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '&copy; Esri' }).addTo(map);
+        const r = window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, opacity: 0.9 }).addTo(map);
+        const p = window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, opacity: 0.92 }).addTo(map);
+        activeTileLayers = [b, r, p];
+      } else {
+        const s = window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '&copy; Esri Streets' }).addTo(map);
+        activeTileLayers = [s];
+      }
+    };
+
+    // Use Google Maps Arabic Tile Servers (ZERO 403 block, crisp Arabic streets, mosques & buildings!) with automatic Esri fallback
+    const lyrs = (style === 'satellite') ? 'y' : 'm';
+    let errCount = 0;
+    let switchedFallback = false;
+    const primaryLayer = window.L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&hl=ar&x={x}&y={y}&z={z}`, {
+      maxZoom: 20,
+      subdomains: ['0', '1', '2', '3'],
+      attribution: '&copy; Google Maps'
+    });
+    primaryLayer.on('tileerror', () => {
+      errCount++;
+      if (errCount >= 3 && !switchedFallback) {
+        switchedFallback = true;
+        addEsriFallback(style === 'satellite');
+      }
+    });
+    primaryLayer.addTo(map);
+    activeTileLayers = [primaryLayer];
+  };
+
+  // --------------------------------------------------------------------------
+  // 2. REAL ROAD SPEED LIMIT LOOKUP (OSM OVERPASS API) + GENTLE OVERSPEED ALERT
+  // --------------------------------------------------------------------------
+  const HIGHWAY_DEFAULT_LIMITS = {
+    motorway: 120, motorway_link: 80,
+    trunk: 100, trunk_link: 70,
+    primary: 80, primary_link: 60,
+    secondary: 70, secondary_link: 50,
+    tertiary: 60, tertiary_link: 50,
+    unclassified: 50, residential: 40, living_street: 30, service: 30
+  };
+
+  function playGentleOverspeedChime() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      [784, 659].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.16);
+        gain.gain.setValueAtTime(0.001, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.16 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.2);
+      });
+      setTimeout(() => { try { ctx.close(); } catch {} }, 600);
+    } catch {}
+  }
+
+  function getEffectiveSpeedLimit() {
+    const mode = localStorage.getItem(SPEED_MODE_KEY) || 'road';
+    if (mode === 'off') return null;
+    if (mode !== 'road') {
+      const n = parseInt(mode, 10);
+      return Number.isFinite(n) ? { limit: n, exact: true, roadName: 'الحد المحدد' } : null;
+    }
+    return currentRoadLimit;
+  }
+
+  function renderSpeedLimitSignAndCheckOverspeed(kmh) {
+    const wrap = document.getElementById('v1310SpeedLimitWrap');
+    const numEl = document.getElementById('v1310SpeedLimitNum');
+    const roadEl = document.getElementById('v1310RoadNameLbl');
+    const gauge = document.getElementById('carSpeedPill');
+    const eff = getEffectiveSpeedLimit();
+
+    if (wrap && numEl && roadEl) {
+      if (eff && eff.limit) {
+        wrap.style.display = 'flex';
+        numEl.textContent = String(eff.limit);
+        roadEl.textContent = eff.roadName || (eff.exact ? 'السرعة النظامية' : 'تقدير الطريق');
+      } else {
+        wrap.style.display = 'none';
+      }
+    }
+
+    const isOver = !!(eff && eff.limit && kmh > eff.limit + 3);
+    if (gauge) gauge.classList.toggle('is-overspeed', isOver);
+    if (wrap) wrap.classList.toggle('is-overspeed', isOver);
+
+    if (isOver && (Date.now() - lastOverspeedBeepTs) > 15000) {
+      lastOverspeedBeepTs = Date.now();
+      playGentleOverspeedChime();
+      if (typeof window.v139ShowCarGestureHud === 'function') {
+        window.v139ShowCarGestureHud(`⚠️ تجاوزت سرعة الطريق (${eff.limit} كم/س)`);
+      }
+    }
+  }
+
+  async function fetchRoadSpeedLimitIfNeeded(lat, lng) {
+    if (roadQueryBusy) return;
+    const now = Date.now();
+    if (lastRoadQueryPt && (now - lastRoadQueryTs) < 25000 && haversineM(lastRoadQueryPt.lat, lastRoadQueryPt.lng, lat, lng) < 180) {
+      return;
+    }
+    roadQueryBusy = true;
+    lastRoadQueryPt = { lat, lng };
+    lastRoadQueryTs = now;
+
+    const q = `[out:json][timeout:6];way(around:45,${lat.toFixed(5)},${lng.toFixed(5)})["highway"];out tags 6;`;
+    const endpoints = [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter'
+    ];
+
+    for (const ep of endpoints) {
+      try {
+        const r = await fetch(`${ep}?data=${encodeURIComponent(q)}`);
+        if (!r.ok) continue;
+        const j = await r.json();
+        const ways = (j && Array.isArray(j.elements)) ? j.elements.filter(e => e && e.tags && e.tags.highway) : [];
+        if (!ways.length) break;
+
+        // Prefer a way with explicit maxspeed tag, else the highest-class drivable road
+        const withMax = ways.find(w => w.tags.maxspeed && /\d+/.test(w.tags.maxspeed));
+        const chosen = withMax || ways.find(w => HIGHWAY_DEFAULT_LIMITS[w.tags.highway]) || ways[0];
+        const t = chosen.tags || {};
+        const roadName = t['name:ar'] || t.name || t.ref || '';
+
+        if (t.maxspeed && /\d+/.test(t.maxspeed)) {
+          let val = parseInt(t.maxspeed.match(/\d+/)[0], 10);
+          if (/mph/i.test(t.maxspeed)) val = Math.round(val * 1.609);
+          if (val >= 20 && val <= 160) {
+            currentRoadLimit = { limit: val, exact: true, roadName: roadName || 'سرعة الطريق' };
+            break;
+          }
+        }
+        const inferred = HIGHWAY_DEFAULT_LIMITS[t.highway];
+        if (inferred) {
+          currentRoadLimit = { limit: inferred, exact: false, roadName: roadName || 'تقدير الطريق' };
+        }
+        break;
+      } catch {}
+    }
+    roadQueryBusy = false;
+    const curKmh = parseInt(document.getElementById('v10CarSpeedNum')?.textContent || '0', 10) || 0;
+    renderSpeedLimitSignAndCheckOverspeed(curKmh);
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. AUDIBLE TRAVEL DUA (REAL ARABIC AUDIO + TTS FALLBACK + AUTO-RESUME RADIO)
+  // --------------------------------------------------------------------------
+  function setDuaStatus(msg, playing) {
+    duaPlaying = !!playing;
+    const stEl = document.getElementById('v1310DuaAudioStatus');
+    const btn = document.getElementById('v1310DuaPlayToggleBtn');
+    if (stEl) stEl.textContent = msg;
+    if (btn) btn.textContent = playing ? '⏸ إيقاف الصوت' : '▶ استماع للدعاء';
+  }
+
+  function resumeRadioIfPausedForDua() {
+    if (radioWasPlayingBeforeDua) {
+      radioWasPlayingBeforeDua = false;
+      if (typeof state !== 'undefined' && !state.isPlaying && typeof togglePlayPause === 'function') {
+        setTimeout(() => togglePlayPause(), 250);
+      }
+    }
+  }
+
+  function stopTravelDuaAudio(shouldResumeRadio) {
+    if (duaAudio) {
+      try { duaAudio.pause(); duaAudio.currentTime = 0; } catch {}
+    }
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+    setDuaStatus('اضغط للاستماع إلى دعاء السفر', false);
+    if (shouldResumeRadio) resumeRadioIfPausedForDua();
+  }
+
+  function playTravelDuaAudible() {
+    // Pause active radio/Quran cleanly so sounds never overlap
+    if (typeof state !== 'undefined' && state.isPlaying && typeof pauseAudio === 'function') {
+      radioWasPlayingBeforeDua = true;
+      pauseAudio();
+    }
+    stopTravelDuaAudio(false);
+    setDuaStatus('⏳ جاري تشغيل دعاء السفر بصوت عذب...', true);
+
+    if (!duaAudio) {
+      duaAudio = new Audio();
+      duaAudio.preload = 'auto';
+    }
+
+    let urlIdx = 0;
+    const speakFallbackTTS = () => {
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(TRAVEL_DUA_TEXT);
+          u.lang = 'ar-SA';
+          u.rate = 0.9;
+          u.onstart = () => setDuaStatus('🔊 جاري قراءة دعاء السفر صوتياً...', true);
+          u.onend = () => { setDuaStatus('✅ انتهى دعاء السفر — حفظك الله في طريقك', false); resumeRadioIfPausedForDua(); };
+          u.onerror = () => { setDuaStatus('اقرأ الدعاء (تأكد من الاتصال للصوت)', false); resumeRadioIfPausedForDua(); };
+          window.speechSynthesis.speak(u);
+          return;
+        } catch {}
+      }
+      setDuaStatus('اقرأ الدعاء — حفظك الله في طريقك', false);
+      resumeRadioIfPausedForDua();
+    };
+
+    const tryNextUrl = () => {
+      if (urlIdx >= TRAVEL_DUA_AUDIO_URLS.length) {
+        speakFallbackTTS();
+        return;
+      }
+      const u = TRAVEL_DUA_AUDIO_URLS[urlIdx++];
+      duaAudio.onplaying = () => setDuaStatus('🔊 جاري تشغيل دعاء السفر صوتياً...', true);
+      duaAudio.onended = () => {
+        setDuaStatus('✅ انتهى دعاء السفر — استئناف الاستماع...', false);
+        resumeRadioIfPausedForDua();
+      };
+      duaAudio.onerror = () => tryNextUrl();
+      duaAudio.src = u;
+      const p = duaAudio.play();
+      if (p && p.catch) p.catch(() => tryNextUrl());
+    };
+    tryNextUrl();
+  }
+
+  function openTravelDuaAndPlay() {
+    const sheet = document.getElementById('v139TravelDuaSheet');
+    if (sheet) sheet.style.display = 'flex';
+    playTravelDuaAudible();
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. WIRE ALWAYS-ON GPS, GAUGE TAP, MAP CONTROLS, FULLSCREEN & DUA SHEET
+  // --------------------------------------------------------------------------
+  function syncFullscreenMiniRadio() {
+    const t = document.getElementById('v1310FsStationTitle');
+    const pb = document.getElementById('v1310FsPlayBtn');
+    const curName = document.getElementById('carStationName')?.textContent?.trim() || 'يونس راديو';
+    if (t) t.textContent = curName;
+    if (pb) pb.textContent = (typeof state !== 'undefined' && state.isPlaying) ? '⏸' : '▶';
+  }
+
+  window.v1310OnGaugeTap = function v1310OnGaugeTap() {
+    const map = window._v1310CarMapRef;
+    const pt = typeof window._v1310GetCarCoords === 'function' ? window._v1310GetCarCoords() : null;
+    if (map && pt) map.setView([pt.lat, pt.lng], 16);
+    if (typeof window.v1310StartCarGpsAlwaysOn === 'function') window.v1310StartCarGpsAlwaysOn();
+    if (typeof window.v139ShowCarGestureHud === 'function') window.v139ShowCarGestureHud('📍 تم التوسيط على موقعك (GPS نشط)');
+  };
+
+  function bootV1310() {
+    const carEl = document.getElementById('carOverlay');
+    if (!carEl || carEl.dataset.v1310Wired) return;
+    carEl.dataset.v1310Wired = '1';
+
+    // 0. Hook Android Native Speed Bridge so SVG Arc Gauge, Road Limit Alert & Auto-Dua work on Android APK too!
+    if (typeof window.v10OnNativeSpeed === 'function') {
+      const prevNative = window.v10OnNativeSpeed;
+      window.v10OnNativeSpeed = function(kmhVal) {
+        prevNative(kmhVal);
+        const kmh = Math.max(0, Math.round(Number(kmhVal) || 0));
+        if (typeof window.v139OnCarGpsPosition === 'function') window.v139OnCarGpsPosition(null, kmh);
+      };
+    }
+
+    // 1. Hook GPS Position updates from v13.9 to also query Road Speed Limit & trigger Auto-Travel-Dua on departure!
+    if (typeof window.v139OnCarGpsPosition === 'function') {
+      const prevGps = window.v139OnCarGpsPosition;
+      window.v139OnCarGpsPosition = function(pos, kmh) {
+        prevGps(pos, kmh);
+        renderSpeedLimitSignAndCheckOverspeed(kmh || 0);
+        if (pos && pos.coords) {
+          fetchRoadSpeedLimitIfNeeded(pos.coords.latitude, pos.coords.longitude);
+        }
+        if (!autoDuaPlayedThisTrip && kmh >= 15 && localStorage.getItem(AUTO_DUA_KEY) === '1') {
+          autoDuaPlayedThisTrip = true;
+          playTravelDuaAudible();
+          if (typeof window.v139ShowCarGestureHud === 'function') window.v139ShowCarGestureHud('🤲 دعاء السفر — رافقتك السلامة');
+        }
+      };
+    }
+
+    // 2. Map Style Switcher (Satellite Hybrid / Dark / Day)
+    document.querySelectorAll('#v1310MapStyleBar [data-mstyle]').forEach(btn => {
+      btn.onclick = () => window.v1310ApplyCarMapStyle(btn.getAttribute('data-mstyle'));
+    });
+
+    // 3. One-Hand Map Zoom +/- & Fullscreen Map Toggle
+    const zIn = document.getElementById('v1310MapZoomInBtn');
+    const zOut = document.getElementById('v1310MapZoomOutBtn');
+    const expBtn = document.getElementById('v1310MapExpandBtn');
+    const shrinkBtn = document.getElementById('v1310FsShrinkBtn');
+    const toggleFsMap = () => {
+      const on = carEl.classList.toggle('v1310-map-fullscreen');
+      if (expBtn) expBtn.textContent = on ? '🗗' : '⛶';
+      syncFullscreenMiniRadio();
+      setTimeout(() => { try { window._v1310CarMapRef && window._v1310CarMapRef.invalidateSize(); } catch {} }, 160);
+    };
+    if (zIn) zIn.onclick = () => { try { window._v1310CarMapRef && window._v1310CarMapRef.zoomIn(); } catch {} };
+    if (zOut) zOut.onclick = () => { try { window._v1310CarMapRef && window._v1310CarMapRef.zoomOut(); } catch {} };
+    if (expBtn) expBtn.onclick = toggleFsMap;
+    if (shrinkBtn) shrinkBtn.onclick = toggleFsMap;
+
+    // Mini Radio buttons in Fullscreen Map Mode
+    const fsPrev = document.getElementById('v1310FsPrevBtn');
+    const fsPlay = document.getElementById('v1310FsPlayBtn');
+    const fsNext = document.getElementById('v1310FsNextBtn');
+    if (fsPrev) fsPrev.onclick = () => document.getElementById('carPrevBtn')?.click();
+    if (fsPlay) fsPlay.onclick = () => { document.getElementById('carPlayBtn')?.click(); setTimeout(syncFullscreenMiniRadio, 80); };
+    if (fsNext) fsNext.onclick = () => document.getElementById('carNextBtn')?.click();
+
+    // 4. Audible Travel Dua Button & Controls
+    const duaBtn = document.getElementById('v139TravelDuaBtn');
+    const duaSheet = document.getElementById('v139TravelDuaSheet');
+    const closeDua = document.getElementById('v139CloseDuaBtn');
+    const playTgl = document.getElementById('v1310DuaPlayToggleBtn');
+    const replayBtn = document.getElementById('v1310DuaReplayBtn');
+
+    if (duaBtn) duaBtn.onclick = openTravelDuaAndPlay;
+    if (playTgl) playTgl.onclick = () => { if (duaPlaying) stopTravelDuaAudio(true); else playTravelDuaAudible(); };
+    if (replayBtn) replayBtn.onclick = () => playTravelDuaAudible();
+    if (closeDua && duaSheet) closeDua.onclick = () => { duaSheet.style.display = 'none'; stopTravelDuaAudio(true); };
+    if (duaSheet) duaSheet.onclick = (e) => { if (e.target === duaSheet) { duaSheet.style.display = 'none'; stopTravelDuaAudio(true); } };
+
+    // 5. Auto-Drive Drawer Settings (Auto Travel Dua + Speed Limit Alert Mode)
+    const adDuaChk = document.getElementById('v1310AutoTravelDuaChk');
+    if (adDuaChk) {
+      adDuaChk.checked = localStorage.getItem(AUTO_DUA_KEY) === '1';
+      adDuaChk.onchange = () => {
+        localStorage.setItem(AUTO_DUA_KEY, adDuaChk.checked ? '1' : '0');
+        if (typeof showToast === 'function') showToast(adDuaChk.checked ? 'سيتم تشغيل دعاء السفر تلقائياً عند الانطلاق 🤲' : 'تم إيقاف التشغيل التلقائي لدعاء السفر');
+      };
+    }
+    const spdSel = document.getElementById('v1310SpeedAlertModeSel');
+    if (spdSel) {
+      spdSel.value = localStorage.getItem(SPEED_MODE_KEY) || 'road';
+      spdSel.onchange = () => {
+        localStorage.setItem(SPEED_MODE_KEY, spdSel.value);
+        const curKmh = parseInt(document.getElementById('v10CarSpeedNum')?.textContent || '0', 10) || 0;
+        renderSpeedLimitSignAndCheckOverspeed(curKmh);
+      };
+    }
+
+    // 6. ALWAYS-ON AUTOMATIC GPS WHEN CAR MODE OPENS (AND CLEAN STOP ON EXIT)
+    new MutationObserver(() => {
+      if (carEl.classList.contains('open')) {
+        autoDuaPlayedThisTrip = false;
+        syncFullscreenMiniRadio();
+        // Start GPS automatically without requiring ANY manual tap!
+        setTimeout(() => {
+          if (typeof window.v1310StartCarGpsAlwaysOn === 'function') window.v1310StartCarGpsAlwaysOn();
+          const initPt = typeof window._v1310GetCarCoords === 'function' ? window._v1310GetCarCoords() : null;
+          if (initPt) fetchRoadSpeedLimitIfNeeded(initPt.lat, initPt.lng);
+        }, 250);
+      } else {
+        carEl.classList.remove('v1310-map-fullscreen');
+        stopTravelDuaAudio(false);
+        // Stop browser GPS watch cleanly when user exits Car Mode
+        if (typeof window.v1310StopCarGpsOnExit === 'function') window.v1310StopCarGpsOnExit();
+      }
+    }).observe(carEl, { attributes: true, attributeFilter: ['class'] });
+
+    // Keep mini radio strip synced with station/play changes
+    if (typeof audio !== 'undefined' && audio) {
+      ['play', 'pause', 'playing'].forEach(ev => audio.addEventListener(ev, syncFullscreenMiniRadio));
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootV1310, 300));
+  else setTimeout(bootV1310, 300);
 })();

@@ -1,6 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+val ksProps = Properties()
+val ksPropsFile = rootProject.file("keystore.properties")
+if (ksPropsFile.exists()) {
+    ksProps.load(ksPropsFile.inputStream())
 }
 
 android {
@@ -11,33 +19,34 @@ android {
         applicationId = "com.younis.radio"
         minSdk = 24
         targetSdk = 34
-        versionCode = 120
-        versionName = "12.0"
+        versionCode = 1400
+        versionName = "14.0"
+        multiDexEnabled = true
     }
 
     signingConfigs {
-        create("younisFixed") {
-            storeFile = file("younis-radio.jks")
-            storePassword = System.getenv("YOUNIS_STORE_PASSWORD") ?: "YounisRadio2026!"
-            keyAlias = System.getenv("YOUNIS_KEY_ALIAS") ?: "younisradio"
-            keyPassword = System.getenv("YOUNIS_KEY_PASSWORD") ?: "YounisRadio2026!"
+        create("release") {
+            val sf = ksProps.getProperty("storeFile") ?: "younis-release.jks"
+            storeFile = file(sf)
+            storePassword = ksProps.getProperty("storePassword") ?: "YounisRadio2026!"
+            keyAlias = ksProps.getProperty("keyAlias") ?: "younisradio"
+            keyPassword = ksProps.getProperty("keyPassword") ?: "YounisRadio2026!"
         }
     }
 
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("younisFixed")
-        }
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("younisFixed")
+            signingConfig = signingConfigs.getByName("release")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
-    }
-
-    lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        debug {
+            applicationIdSuffix = ".debug"
+        }
     }
 
     compileOptions {
@@ -47,15 +56,18 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    buildFeatures {
+        buildConfig = true
+    }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.11.0")
-    implementation("androidx.media:media:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
-    implementation("androidx.media3:media3-datasource:1.4.1")
+    implementation("androidx.media3:media3-session:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
 }

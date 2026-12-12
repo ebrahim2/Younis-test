@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "YounisRadioAndroid"
+rootProject.name = "YounisRadio"
 include(":app")

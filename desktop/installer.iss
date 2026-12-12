@@ -1,39 +1,28 @@
-﻿[Setup]
-AppId={{8D4F2E91-4B6A-47F2-9C1A-5E3C2D9F5001}
-AppName=Younis Radio Desktop
-AppVersion=12.0
-AppPublisher=Younis Radio
-DefaultDirName={localappdata}\Programs\YounisRadioDesktop
-DefaultGroupName=Younis Radio
-DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
-OutputDir=installer-out
-OutputBaseFilename=Younis-Radio-Setup-v12.0
+#define MyAppName "Younis Radio"
+#define MyAppVersion "14.0"
+#define MyAppPublisher "Younis Radio"
+#define MyAppExeName "YounisRadioDesktop.exe"
+
+[Setup]
+AppId={{B8F7E3D2-4A91-4C5E-8B1A-1400YOUNIS00}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={autopf}\YounisRadio
+DefaultGroupName={#MyAppName}
+OutputDir=dist
+OutputBaseFilename=Younis-Radio-Setup-v14.0
 SetupIconFile=app.ico
-UninstallDisplayIcon={app}\YounisRadioDesktop.exe
-Compression=lzma2/ultra64
+Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-
-[Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-
-[Tasks]
-Name: "desktopicon"; Description: "Create a Desktop shortcut (اختصار على سطح المكتب)"; GroupDescription: "Additional options:"
-Name: "autostart"; Description: "Start Younis Radio with Windows (التشغيل التلقائي مع الويندوز)"; GroupDescription: "Additional options:"; Flags: unchecked
 
 [Files]
 Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Younis Radio"; Filename: "{app}\YounisRadioDesktop.exe"
-Name: "{group}\Uninstall Younis Radio"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Younis Radio"; Filename: "{app}\YounisRadioDesktop.exe"; Tasks: desktopicon
-
-[Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "YounisRadioDesktop"; ValueData: """{app}\YounisRadioDesktop.exe"" --minimized"; Tasks: autostart; Flags: uninsdeletevalue
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 
 [Run]
-Filename: "{app}\YounisRadioDesktop.exe"; Description: "Launch Younis Radio now (تشغيل يونس راديو الآن)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "تشغيل يونس راديو v14.0"; Flags: nowait postinstall skipifsilent
